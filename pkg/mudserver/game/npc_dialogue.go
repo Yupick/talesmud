@@ -74,6 +74,14 @@ func (g *Game) RequestNPCDialogue(req def.NPCDialogueRequest) def.NPCDialogueSta
 		return def.NPCDialogueDisabled
 	}
 
+	// Guardrail: free-form LLM dialogue never runs while the character or the
+	// NPC is in combat. Authored dialog can still be used through talk.
+	if g.CombatController != nil &&
+		(g.CombatController.IsPlayerInCombat(req.CharacterID) ||
+			g.CombatController.IsNPCInCombat(req.NPCID)) {
+		return def.NPCDialogueDisabled
+	}
+
 	generate := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), npcDialogueTimeout)
 		defer cancel()
@@ -347,10 +355,63 @@ func normalizeDialogueLabel(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// deliverNPCDialogueError degrades to the NPC's authored dialog when the LLM
+// failed, keeping the in-character experience instead of a neutral silence.
 func (g *Game) deliverNPCDialogueError(req def.NPCDialogueRequest) {
 	_ = g.Call(func() {
-		g.sendNPCDialoguePlain(req, neutralNPCDialogueReply(req.NPCName))
+		text, options := g.authoredNPCDialogueFallback(req)
+		if text == "" {
+			g.sendNPCDialoguePlain(req, neutralNPCDialogueReply(req.NPCName))
+			return
+		}
+		if len(options) == 0 {
+			g.sendNPCDialoguePlain(req, text)
+			return
+		}
+		res := def.NPCDialogueResult{Reply: text, Options: options}
+		g.sendNPCDialoguePlain(req, formatNPCDialogueReply(res))
 	})
+}
+
+// authoredNPCDialogueFallback loads the FallbackDialogID/DialogID tree and
+// renders its root node as plain text plus selectable labels. It never opens a
+// conversation, so an LLM failure cannot leave a stale __llm__ dialog active.
+func (g *Game) authoredNPCDialogueFallback(req def.NPCDialogueRequest) (string, []def.NPCDialogueOption) {
+	dialogID := g.npcDialogueAuthoredDialogID(req)
+	if dialogID == "" || g.Facade == nil || g.Facade.DialogsService() == nil {
+		return "", nil
+	}
+	dialog, err := g.Facade.DialogsService().FindByID(dialogID)
+	if err != nil || dialog == nil {
+		return "", nil
+	}
+	return authoredNPCDialogueFallbackFromDialog(dialog)
+}
+
+func authoredNPCDialogueFallbackFromDialog(dialog *dialogs.Dialog) (string, []def.NPCDialogueOption) {
+	if dialog == nil {
+		return "", nil
+	}
+	text := sanitizeNPCDialogueLine(dialog.GetText(), npcDialogueReplyRunes)
+	options := make([]def.NPCDialogueOption, 0, len(dialog.Options))
+	for _, opt := range dialog.Options {
+		if opt == nil {
+			continue
+		}
+		label := sanitizeNPCDialogueLine(opt.Text, 120)
+		if label == "" {
+			continue
+		}
+		options = append(options, def.NPCDialogueOption{
+			Label:  label,
+			Kind:   "flavor",
+			NodeID: strings.TrimSpace(opt.NodeID),
+		})
+		if len(options) >= npcDialogueMaxOptions {
+			break
+		}
+	}
+	return text, options
 }
 
 func (g *Game) sendNPCDialoguePlain(req def.NPCDialogueRequest, text string) {

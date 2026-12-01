@@ -363,7 +363,7 @@ func (rt llmRuntime) installNPCDialogueProvider(g *game.Game, facade service.Fac
 			return game.NPCDialogueResult{}, fmt.Errorf("npc dialogue: reply rejected by content filter")
 		}
 
-		recordNPCMemoryTurn(facade, req, result.MemoryNotes)
+		recordNPCMemoryTurn(facade, req, result.MemoryNotes, result.Reply)
 		result.RelationDelta = applyNPCRelationDelta(facade, req, result.RelationDelta, result.End)
 		triggerNPCMemorySummaryIfNeeded(rt, facade, req, memObj)
 		return result, nil
@@ -543,9 +543,27 @@ func formatNPCMemoryLimited(mem *repository.NPCMemory, effectiveTurns int) strin
 	if mem == nil {
 		return ""
 	}
-	parts := make([]string, 0, 3)
+	parts := make([]string, 0, 4)
 	if s := strings.TrimSpace(mem.Summary); s != "" {
 		parts = append(parts, s)
+	}
+	turns := mem.RecentTurns
+	if effectiveTurns > 0 && len(turns) > effectiveTurns {
+		turns = turns[len(turns)-effectiveTurns:]
+	}
+	if len(turns) > 0 {
+		convo := make([]string, 0, len(turns)*2)
+		for _, t := range turns {
+			if u := strings.TrimSpace(t.UserLine); u != "" {
+				convo = append(convo, "Jugador: "+u)
+			}
+			if r := strings.TrimSpace(t.NPCReply); r != "" {
+				convo = append(convo, "NPC: "+r)
+			}
+		}
+		if len(convo) > 0 {
+			parts = append(parts, "Últimos turnos: "+strings.Join(convo, " | "))
+		}
 	}
 	if len(mem.Facts) > 0 {
 		facts := mem.Facts
@@ -642,7 +660,7 @@ func applyNPCRelationDelta(facade service.Facade, req game.NPCDialogueRequest, h
 	return delta
 }
 
-func recordNPCMemoryTurn(facade service.Facade, req game.NPCDialogueRequest, notes []string) {
+func recordNPCMemoryTurn(facade service.Facade, req game.NPCDialogueRequest, notes []string, npcReply string) {
 	if facade == nil {
 		return
 	}
@@ -657,7 +675,7 @@ func recordNPCMemoryTurn(facade service.Facade, req game.NPCDialogueRequest, not
 	if npcID == "" || strings.TrimSpace(req.CharacterID) == "" {
 		return
 	}
-	if _, err := svc.RecordTurn(npcID, req.CharacterID, req.Question, notes); err != nil {
+	if _, err := svc.RecordTurn(npcID, req.CharacterID, req.Question, npcReply, notes); err != nil {
 		log.WithError(err).WithFields(log.Fields{
 			"npcID":       npcID,
 			"characterID": req.CharacterID,

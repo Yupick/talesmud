@@ -1,6 +1,6 @@
 # PHASE 6 — Integración LLM (Diseño)
 
-**Estado**: Diseño de Fase 6 con partes implementadas. §6.3 NPC runtime (cortes 1–3, mecanismos B/C y quests `quest:<id>`, Batches 25–29) y §6.5 modo A (Batch 24) están implementados. Siguen pendientes otros elementos indicados en cada sección, incluidos FASE 6.5 modo B, guardrails completos de combate y fallback de error por `FallbackDialogID`.
+**Estado**: Diseño de Fase 6 con partes implementadas. §6.3 NPC runtime (cortes 1–3, mecanismos B/C y quests `quest:<id>`, Batches 25–29), §6.5 modos A/B (B24/B30) y —desde B31— el fallback de error por `FallbackDialogID` están implementados; la caché de `npc.dialogue` está desactivada. Siguen pendientes otros elementos indicados en cada sección, en particular los guardrails completos de combate y el anillo de memoria corta.
 **Base**: `pkg/service/llm` (`Client`, `NewFromEnv`), `pkg/service/ollama`, `pkg/service/groq`,
 `pkg/server/handler/generate.go` — ya cableados en `pkg/server/server.go:294` (`llm.NewFromEnv()`)
 **Docs relacionados**: [`docs/architecture.md`](../architecture.md) §3 "LLM" y §4.3 ·
@@ -571,10 +571,10 @@ Los consumidores de juego importan `llmgen`.
 >   vuelven accionables (`sendNPCDialogueDialog` en `npc_dialogue.go`, con `EngageNPC(…"dialog")` en
 >   ese camino); el Batch 29 completa los mecanismos B/C y `kind=quest:<id>`. Hay guardrails básicos
 >   para disponibilidad de quests y texto libre (NPC vivo y en la misma sala), no una protección
->   completa de NPCs en combate. Fallback en error/timeout/filtro = línea neutra
->   `"<NPC> te mira en silencio."` (`neutralNPCDialogueReply`), **no** `FallbackDialogID` (campo
->   que desde el Batch 27 se lee solo como **fuente secundaria del diálogo autoral** al mapear
->   labels de opciones, todavía no como fallback de error) y no el fallback YAML (`RequireLLM` lo
+>   completa de NPCs en combate. Desde B31, el fallback en error/timeout/filtro renderiza el nodo
+>   raíz del diálogo autoral (`FallbackDialogID` o `DialogID`); la línea neutra
+>   `"<NPC> te mira en silencio."` (`neutralNPCDialogueReply`) queda como último recurso. Tampoco
+>   se usa el fallback YAML (`RequireLLM` lo
 >   salta); `LLM.MemoryTurns` **sí tiene consumidor** desde el corte 2 (`EffectiveMemoryTurns`,
 >   ventana de facts inyectados al prompt, default 8) — el umbral de resumen lo fija por su parte el
 >   servicio (`NPCMemoryConfig.SummaryAtTurns`, 8 por defecto). El texto de las respuestas
@@ -637,10 +637,10 @@ Los consumidores de juego importan `llmgen`.
 >   `refreshLLMDialog` actualiza en sitio la etiqueta de esa opción (`[Quest]` → `[In Progress]`)
 >   y reenvía el diálogo usando el reply guardado en `LLM_REPLY`; no reordena índices para que un
 >   clic pendiente no seleccione otra opción.
-> - **Pendiente (deuda de este §):** anillo de ventana corta (`llm_npc_session.go`), guardrails
->   completos de combate (en particular, impedir diálogo cuando el NPC está en combate) y
->   `FallbackDialogID` como fallback de error (hoy solo fuente secundaria del diálogo autoral).
->   La caché de `npc.dialogue` (30 min, `llmgen/config.go`) puede repetir la misma respuesta.
+> - **Pendiente (deuda de este §):** anillo de ventana corta (`llm_npc_session.go`) y guardrails
+>   completos de combate (en particular, impedir diálogo cuando el NPC está en combate). B31 ya
+>   implementa `FallbackDialogID`/diálogo autoral como fallback de error y desactiva la caché de
+>   `npc.dialogue` (`llmgen/config.go`, TTL 0) para evitar respuestas repetidas.
 > - **Tests:** `pkg/mudserver/game/commands/ask_test.go` (7), `commands/llm_dialog_test.go` (9 — corte 3 + texto libre/quest B29),
 >   `pkg/mudserver/game/npc_dialogue_test.go` (`TestMatchAuthoredDialogLabelFindsNodeAndOption`),
 >   `pkg/server/llm_npc_test.go` (11 + `TestInstallNPCDialogueProviderAdjustsRelation`),

@@ -70,9 +70,10 @@ type NPCMemoriesService interface {
 	// DeleteForNPC forgets every character a single NPC remembers.
 	DeleteForNPC(npcID string) error
 	// RecordTurn merges one dialogue turn into the stored memory: it bumps the
-	// turn counter, appends/dedupes facts, stores the last user line and
-	// rebuilds the summary once the window threshold is crossed.
-	RecordTurn(npcID, characterID, lastUserLine string, facts []string) (*repository.NPCMemory, error)
+	// turn counter, appends the user/NPC turn ring, appends/dedupes facts,
+	// stores the last user line and rebuilds the summary once the window
+	// threshold is crossed.
+	RecordTurn(npcID, characterID, lastUserLine, npcReply string, facts []string) (*repository.NPCMemory, error)
 	// AdjustRelation applies one bounded sentiment delta ([-0.05,+0.05]) to a
 	// target (normally "player") and clamps the stored value to [-1,1]. It only
 	// touches the memory row, never HP/XP/quests/inventory.
@@ -125,6 +126,9 @@ func (s *npcMemoriesService) Upsert(m *repository.NPCMemory) (*repository.NPCMem
 	m.Relations = normalizeMemoryRelations(m.Relations)
 	if m.Turns > s.cfg.MaxTurns {
 		m.Turns = s.cfg.MaxTurns
+	}
+	if s.cfg.MaxTurns > 0 && len(m.RecentTurns) > s.cfg.MaxTurns {
+		m.RecentTurns = m.RecentTurns[len(m.RecentTurns)-s.cfg.MaxTurns:]
 	}
 	return s.repo.Upsert(m)
 }
@@ -181,7 +185,7 @@ func (s *npcMemoriesService) AdjustRelation(npcID, characterID, target string, d
 	return s.repo.Upsert(m)
 }
 
-func (s *npcMemoriesService) RecordTurn(npcID, characterID, lastUserLine string, facts []string) (*repository.NPCMemory, error) {
+func (s *npcMemoriesService) RecordTurn(npcID, characterID, lastUserLine, npcReply string, facts []string) (*repository.NPCMemory, error) {
 	if strings.TrimSpace(npcID) == "" || strings.TrimSpace(characterID) == "" {
 		return nil, errors.New("npcId and characterId are required")
 	}
@@ -211,10 +215,17 @@ func (s *npcMemoriesService) RecordTurn(npcID, characterID, lastUserLine string,
 	}
 	m.Facts = mergeMemoryFacts(m.Facts, facts, s.cfg.MaxFacts)
 
-	m.Turns++
-	if m.Turns > s.cfg.MaxTurns {
-		m.Turns = s.cfg.MaxTurns
+	m.TotalTurns++
+	turn := repository.NPCMemoryTurn{
+		Turn:     m.TotalTurns,
+		UserLine: m.LastUserLine,
+		NPCReply: sanitizeMemoryLine(npcReply, npcmemoryLastLineRunes),
 	}
+	m.RecentTurns = append(m.RecentTurns, turn)
+	if s.cfg.MaxTurns > 0 && len(m.RecentTurns) > s.cfg.MaxTurns {
+		m.RecentTurns = m.RecentTurns[len(m.RecentTurns)-s.cfg.MaxTurns:]
+	}
+	m.Turns = len(m.RecentTurns)
 	if m.Turns >= s.cfg.SummaryAtTurns && !preserveSummary {
 		m.Summary = buildMemorySummary(m, s.cfg.MaxSummaryRunes)
 		m.SummarySource = repository.NPCMemorySummaryDeterministic

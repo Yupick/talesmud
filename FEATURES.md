@@ -2,7 +2,7 @@
 
 **Purpose**: This document catalogs ALL core systems, data structures, features, and APIs available in TalesMUD. It is designed to provide complete context for AI agents reworking game content to leverage the latest capabilities.
 
-**Last Updated**: 2026-11-01 (Batch 29 — FASE 6.3 mecanismos B/C, opciones `quest:<id>` validadas, contrato de texto libre y prompt `npc.dialogue` v1.0.3; Batch 28 — conexión de `relationDelta` a mensajes; Batch 27 — opciones LLM accionables, relaciones dinámicas y feedback; Batch 26 — personalidad/memoria/config; Batch 25 — `ask` + `npc_memories`; Batch 24 — DM narrator modo A; batches anteriores 15–23)
+**Last Updated**: 2026-11-01 (Batch 29 — FASE 6.3 mecanismos B/C, opciones `quest:<id>` validadas, contrato de texto libre y prompt `npc.dialogue` v1.0.3; Batch 28 — conexión de `relationDelta` a mensajes; Batch 27 — opciones LLM accionables, relaciones dinámicas y feedback; Batch 26 — personalidad/memoria/config; Batch 25 — `ask` + `npc_memories`; Batch 24 — DM narrator modo A; batches anteriores 15–23) · P3.1 — heartbeat RFC6455 del transporte WS (ping 54 s / read deadline 90 s)
 
 **Upstream sync**: 2026-11-11 — integrado `v0.5.6` (base documental `2026-10-11`); se conservan ambas líneas de desarrollo.
 
@@ -43,7 +43,7 @@ El detalle histórico de Batches 25–27 que sigue documenta el estado de cada b
 - **Item effects:** `effects` contains `{trigger, name, text}` entries (`onHit`, `onEquip` or `onUse`; custom triggers are displayed as authored). Author player-readable effect lines; missing lines fall back to the linked script's display name and generic effect text. Inventory copies backfill template effect data; examine, shop and item cards show the same lines. These descriptions do not execute scripts.
 - **Protocol and character state:** Item examine sends a structured `examineResult` payload alongside compatible text. Optional `hello` advertises protocol version/capabilities. Combat reattach restores the roster, actor, target, deadline and queued action; selected-character payloads mark guest identity. See [structured messages](docs/structured-messages.md).
 - **Creator workflow:** Search with Ctrl+K; review references before deletion. Content health and `tales -check` validate reachability, entity references, quests and movement. Room/NPC inspectors, quest debugger, deterministic loot previews, loot-table/spawner editors, map overlays and live NPC/instance views share this data. Admins can inspect live characters, run operations and undo audited edits through the game loop. Entity IDs use `EntitySelectButton` and its filterable modal.
-- **Access and security:** Optional SSH supports classic text play and 80×25 Door play with device confirmation, linked keys, guest limits and sanitized terminal output. Public classic device login issues expiring, revocable account sessions via [device login](docs/device-login.md). The fork defaults to local username/password accounts (`auth: local` in `config/gamemode.yaml`); Auth0 is an optional mode that requires audience and issuer only when enabled. HTTP Bearer auth and one-use WebSocket tickets remain the browser contract. Door now supports catalog buy/sell, display names and scripted fights.
+- **Access and security:** Optional SSH supports classic text play and 80×25 Door play with device confirmation, linked keys, guest limits and sanitized terminal output. Public classic device login issues expiring, revocable account sessions via [device login](docs/device-login.md). The fork defaults to local username/password accounts (`auth: local` in `config/gamemode.yaml`); Auth0 is an optional mode that requires audience and issuer only when enabled. HTTP Bearer auth and one-use WebSocket tickets remain the browser contract. Origins are gated by the CORS/WebSocket allowlist (`allowedCORSOrigins()`): `https://talesmud.io` + `https://www.talesmud.io` always, localhost/127.0.0.1 dev origins (`5000`, `5173`, `8010`) only when `GIN_MODE != release`, plus `CORS_ALLOWED_ORIGINS` in any mode; same-origin HTTP and WebSocket requests are always allowed by case-insensitive `Host` match (`OriginAllowedForHost`), so self-hosting with `docker compose` + `GIN_MODE=release` on `localhost:8010` needs no CORS entry, and behind a reverse proxy you must preserve the public Host (`proxy_set_header Host $host`) or list that origin in `CORS_ALLOWED_ORIGINS`. WebSocket sessions also carry an RFC6455 heartbeat: control `Ping` every 54 s, 90 s pong/read deadline renewed by pong or client ping, and a peer that stops responding is disconnected through the existing clean session close (the 60 s application JSON `ping` is a separate, unchanged keep-alive; SSH is unaffected — tests in `pkg/mudserver/heartbeat_test.go`, run with `-race`). Door now supports catalog buy/sell, display names and scripted fights.
 - **Adventure content pack:** `import/adventure/` adds four zones on top of the hub — The Training Grounds (tutorial, 6 rooms), The Buried Vault (13), Frostspine Caverns (12) and The Elder Maw (4-room raid), plus 2 Millstone Hollow hub rooms (37 room files in total) — and 24 items, 22 NPCs, 9 loot tables, 10 spawners, 4 scripts and 2 quests in `pkg/importer` YAML. `pkg/importer/adventure_pack_test.go` loads the pack and `TestAdventurePackHealth` fails the build on any content-health error **or** warning; `TestAdventurePackReachability` fails on unreachable islands. Design: `docs/design/PHASE5_DUNGEONS.md`.
 - **Fork docs:** setup and deployment in `docs/fork-setup.md`; player-facing system guides in `docs/user/` — `clans.md`, `dms.md`, `channels.md`, `party.md`, `combat.md`.
 
@@ -3243,7 +3243,7 @@ Phone-width media queries added to the play shell and overlays:
 - **B18 — quests contextuales en juego:** comando `offer <npc>` / `offer accept|decline` sobre `llmgen.GenerateContextualQuest` (ver "Contextual Quest Offers" en Quest System).
 - **B25–B29 — NPC runtime (FASE 6.3, cortes 1+2+3 y mecanismos B/C):** `ask <npc> [pregunta]`, memoria persistente con resumen LLM, personalidad Big5/objetivos/secretos/relaciones y guard de secreto literal; config por YAML/REST/NPC factory y herencia al spawn; opciones accionables, relación dinámica y feedback. Batch 29 completa el auto-saludo de `talk` (prioridad diálogo autoral → quest → LLM), la continuación por texto libre de una conversación `__llm__` activa/reciente y `kind=quest:<id>` validado. La plantilla `npc.dialogue` v1.0.3 contiene quests disponibles; el modelo no puede crear quests. El cliente expone input libre mediante `DialogMessage.FreeText`.
 
-**FASE 6.5 modo B (B30):** implementado como opt-in (`DMDecision` + ambush/environmental/narrative, kill switch `LLM_DM_DECISION_ENABLED` apagado por defecto). **Pendiente:** para FASE 6.3, el anillo de memoria corta, guardrails completos de combate y `FallbackDialogID` como fallback de error. El `talk` autoral y sus quests mantienen prioridad sobre el saludo LLM.
+**FASE 6.5 modo B (B30):** implementado como opt-in (`DMDecision` + ambush/environmental/narrative, kill switch `LLM_DM_DECISION_ENABLED` apagado por defecto). **Pendiente:** para FASE 6.3, el anillo de memoria corta y guardrails completos de combate; B31 implementa `FallbackDialogID` como fallback de error y desactiva la caché de `npc.dialogue`. El `talk` autoral y sus quests mantienen prioridad sobre el saludo LLM.
 
 El texto histórico de los Batches 25–27 que aparece más abajo describe el estado de cada batch en su fecha; el estado vigente tras el Batch 29 es el resumido aquí y en la subsección de deuda anterior.
 
@@ -3320,7 +3320,7 @@ Pregunta libre a un NPC que responde el LLM con la personalidad de ese NPC y opc
 - **Rate limit del pipeline:** además del cooldown del juego, cada llamada pasa por el `Limiter` de
   `llmgen` con la clave `npc:<npcID>:<characterID>` (`LLM_RATE_PER_HOUR`, **10/h** por defecto);
   agotada la cuota, `RequireLLM` devuelve `ErrRateLimited` y el jugador recibe **la misma línea
-  neutra** (no un aviso de espera). Las respuestas en caché (30 min) no consumen cuota. El pipeline
+  neutra** (no un aviso de espera). B31 desactiva la caché de `npc.dialogue`: cada petición consume cuota y no repite respuestas. El pipeline
   tiene además su propio semáforo (2 en paralelo, espera máx. 2 s).
 - **Invariante de estado:** `ask` y la generación de respuestas/opciones no mutan combate,
   inventario, sala ni quests; las escrituras propias de diálogo LLM son las filas de `npc_memories`.
@@ -3335,7 +3335,7 @@ Pregunta libre a un NPC que responde el LLM con la personalidad de ese NPC y opc
 | `Voice` | — | Registro ("brusco", "anciano"); va al prompt (`vars.voice`) |
 | `Temperature` | 0 → 0.8 (prompt) | Override por petición en `pipeline.Generate` |
 | `MemoryTurns` | 0 → 8 (`EffectiveMemoryTurns`) | Ventana de **facts** inyectados al prompt (últimos N); el umbral de resumen lo fija `NPCMemoryConfig.SummaryAtTurns` (8) del servicio |
-| `FallbackDialogID` | — | **Batch 27:** leído como **fuente secundaria del diálogo autoral** al mapear los labels de las `options` (`npcDialogueAuthoredDialogID`); sigue **sin ser** el fallback de error — ese papel lo tiene la línea neutra |
+| `FallbackDialogID` | — | **Batch 27:** fuente secundaria del diálogo autoral al mapear labels; **B31:** también es el **fallback de error** — si LLM falla se renderiza el nodo raíz de ese diálogo (solo si no hay diálogo se usa la línea neutra) |
 | `CooldownSeconds` | 0 → 3 (`EffectiveCooldownSeconds`) | Ventana del cooldown por (personaje, NPC) |
 | `Personality` (`LLMPersonality`) | — | **Batch 26.** Big5 — `openness`, `conscientiousness`, `extraversion`, `agreeableness`, `neuroticism`, cada uno en `[0,1]` — al prompt (`vars.personality`, p.ej. `apertura:0.40, responsabilidad:0.90, …`); helpers `EffectivePersonality()`/`HasPersonality()` |
 | `Goals` (`[]string`) | — | **Batch 26.** Objetivos del NPC al prompt (`vars.goal`/`goals`) |
@@ -3424,15 +3424,15 @@ el árbol de trabajo, no en git).
   `handleQuestDialogOption`; quest inexistente/no disponible no muta estado.
 - Pendientes: `llm_npc_session.go` (anillo de ventana corta) y guardrails completos de combate;
   no se debe inferir de los checks de texto libre que toda interacción en combate esté bloqueada.
-- Caché del pipeline para `npc.dialogue` (30 min, `llmgen/config.go`): puede repetir la misma
-  respuesta ante un prompt idéntico.
-- `FallbackDialogID`: solo como **fuente secundaria del diálogo autoral** al mapear labels de
-  opciones (corte 3); el fallback de error sigue siendo la línea neutra.
+- Caché del pipeline para `npc.dialogue`: **desactivada en B31** (`llmgen/config.go`, TTL 0) para
+  evitar que un prompt idéntico repita la misma respuesta durante 30 min.
+- `FallbackDialogID`: fuente secundaria del diálogo autoral al mapear labels (corte 3) y, desde B31,
+  fallback de error: se envía el nodo raíz del diálogo autoral; la línea neutra queda como último recurso.
 - Anti-fuga de secretos: el guard cubre `reply`, `options[].label` y `memoryNotes` (la
   observación QA B26 que lo limitaba a `reply` quedó **cerrada**); las paráfrasis/insinuaciones no
   se rechazan (solo la divulgación literal).
-- El error/timeout/filtro sigue usando la línea neutra; `FallbackDialogID` no está implementado como
-  fallback de error. `talk` mantiene el flujo principal autoral y de quests; `ask` es complementario.
+- El error/timeout/filtro usa el diálogo autoral (`FallbackDialogID` o `DialogID`) en B31; la línea
+  neutra es el último recurso. `talk` mantiene el flujo principal autoral y de quests; `ask` es complementario.
 - **Contrato de opción de quest:** el selector del diálogo LLM conserva `Kind=quest:<id>`; al
   seleccionarlo, el servidor revalida la disponibilidad actual y delega en el mismo manejador que
   las opciones de `talk`. No se crean definiciones de quest a partir de texto del modelo.
@@ -3503,7 +3503,7 @@ de trabajo sin commitear.
 
 ### Seguridad (Batch 16, FASE 7.2 + hallazgo B19.4)
 
-- Auditoría estática → `docs/qa/REGRESSION_REPORT.md` §B16: **sin hallazgos de severidad alta**; condición del PASS: atender B16-F1/F2 (disponibilidad), cabeceras globales (F3), quitar orígenes loopback en producción (F4).
+- Auditoría estática → `docs/qa/REGRESSION_REPORT.md` §B16: **sin hallazgos de severidad alta**; condición del PASS: atender B16-F1/F2 (disponibilidad), cabeceras globales (F3), quitar orígenes loopback en producción (F4). **F4 cerrado (P3.2, FASE 7.2):** los orígenes loopback (`localhost`/`127.0.0.1` en `5000`, `5173`, `8010`) salen de la allowlist cuando `GIN_MODE=release` (solo quedan `talesmud.io`/`www.talesmud.io` + `CORS_ALLOWED_ORIGINS`); el same-origin sigue permitido por coincidencia de `Host`, por lo que `localhost:8010` en release no se rompe (`pkg/server/server_test.go`, `pkg/mudserver/origin_test.go`).
 - Endurecimiento presente en el árbol: `SecurityHeadersMiddleware` (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; CSP solo en `/activate`), `http.Server` con timeouts explícitos (`newHTTPServer`, env `HTTP_READ_HEADER_TIMEOUT`/`HTTP_READ_TIMEOUT`/`HTTP_WRITE_TIMEOUT`/`HTTP_IDLE_TIMEOUT`; por defecto 5s/15s/30s/60s) y fetch JWKS acotado (`JWKS_TIMEOUT_SECONDS` 10s + cuerpo limitado a 1 MiB, `pkg/server/auth.go`).
 - **Riesgo medio (§B19.4):** `authLimiter` (12 registros/min/IP) usa `c.ClientIP()` y `TrustedProxies()` por defecto confía en `X-Forwarded-For` de loopback → cualquier proceso local puede rotar XFF y obtener presupuesto ilimitado de auth. En despliegue real: exponer el puerto solo a procesos de confianza o un proxy con `TRUSTED_PROXIES` explícito (`pkg/server/trusted_proxy_test.go` cubre el lado opuesto).
 

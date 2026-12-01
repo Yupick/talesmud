@@ -27,6 +27,18 @@ const (
 	// (QA B19.6-2).
 	defaultWSWriteTimeout = 10 * time.Second
 
+	// defaultWSPingPeriod is how often the transport sends an RFC6455 ping
+	// control frame. It sits below defaultWSPongWait so a healthy peer has a
+	// full interval to answer before the read deadline fires. The existing
+	// 60s application-level JSON ping is independent and stays in place.
+	defaultWSPingPeriod = 54 * time.Second
+
+	// defaultWSPongWait is the read deadline window. The read loop starts it
+	// after the upgrade and every received pong (or ping) extends it, so a
+	// peer that ignores control pings is disconnected instead of holding a
+	// session and a writeLoop goroutine forever.
+	defaultWSPongWait = 90 * time.Second
+
 	// wsOutboundQueue is the per-connection send backlog between Send and the
 	// writer goroutine. It absorbs normal bursts (welcome + room snapshots +
 	// chat) while the peer's TCP window is momentarily closed; anything
@@ -43,6 +55,10 @@ type wsTransport struct {
 	out       chan any
 	writeWait time.Duration
 
+	// pingPeriod drives RFC6455 ping control frames from writeLoop. Zero (or
+	// negative) is normalised to defaultWSPingPeriod by the constructor.
+	pingPeriod time.Duration
+
 	// mu guards closed/err only; the socket itself is owned by writeLoop.
 	mu     sync.Mutex
 	closed bool
@@ -52,34 +68,56 @@ type wsTransport struct {
 	done chan struct{}
 }
 
-// newWSTransport wraps conn with the default write timeout.
+// newWSTransport wraps conn with the default write timeout and ping period.
 func newWSTransport(conn *websocket.Conn, ip string) *wsTransport {
-	return newWSTransportTimeout(conn, ip, defaultWSWriteTimeout)
+	return newWSTransportConfig(conn, ip, defaultWSWriteTimeout, defaultWSPingPeriod)
 }
 
 // newWSTransportTimeout is newWSTransport with a custom frame write timeout.
 // Tests use a short deadline to exercise the slow-consumer path quickly.
 func newWSTransportTimeout(conn *websocket.Conn, ip string, writeWait time.Duration) *wsTransport {
+	return newWSTransportConfig(conn, ip, writeWait, defaultWSPingPeriod)
+}
+
+// newWSTransportConfig builds a transport with explicit frame write timeout
+// and heartbeat period. Tests use short periods; production uses the defaults
+// from HandleConnections.
+func newWSTransportConfig(conn *websocket.Conn, ip string, writeWait, pingPeriod time.Duration) *wsTransport {
 	if writeWait <= 0 {
 		writeWait = defaultWSWriteTimeout
 	}
+	if pingPeriod <= 0 {
+		pingPeriod = defaultWSPingPeriod
+	}
 	w := &wsTransport{
-		conn:      conn,
-		ip:        ip,
-		out:       make(chan any, wsOutboundQueue),
-		writeWait: writeWait,
-		done:      make(chan struct{}),
+		conn:       conn,
+		ip:         ip,
+		out:        make(chan any, wsOutboundQueue),
+		writeWait:  writeWait,
+		pingPeriod: pingPeriod,
+		done:       make(chan struct{}),
 	}
 	go w.writeLoop()
 	return w
 }
 
-// writeLoop is the sole writer of data frames on this connection.
+// writeLoop is the sole writer of data frames on this connection. It also
+// drives the control-frame heartbeat: WriteControl is documented as safe to
+// call concurrently with the data writer, but keeping both here means the
+// ticker stops with the same done channel and needs no extra goroutine.
 func (w *wsTransport) writeLoop() {
+	ticker := time.NewTicker(w.pingPeriod)
+	defer ticker.Stop()
+
 	for {
 		select {
 		case v := <-w.out:
 			if err := w.writeJSON(v); err != nil {
+				w.shutdown(err)
+				return
+			}
+		case <-ticker.C:
+			if err := w.writePing(); err != nil {
 				w.shutdown(err)
 				return
 			}
@@ -96,6 +134,13 @@ func (w *wsTransport) writeJSON(v any) error {
 		return err
 	}
 	return w.conn.WriteJSON(v)
+}
+
+// writePing sends an RFC6455 ping control frame. WriteControl has its own
+// deadline and is safe alongside writeJSON, so an in-flight data frame never
+// blocks the heartbeat.
+func (w *wsTransport) writePing() error {
+	return w.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(w.writeWait))
 }
 
 // Send queues v for the write loop and returns immediately. It never writes

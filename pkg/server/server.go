@@ -108,17 +108,22 @@ func trustedProxies() []string {
 }
 
 func allowedCORSOrigins() []string {
-	// Framework defaults are the public site and local dev servers.
-	// Deployments add hosts with CORS_ALLOWED_ORIGINS (comma-separated).
+	// Public origins are always allowed. Local dev origins are included only
+	// outside release mode because GIN_MODE=release is the real deployment mode
+	// and localhost origins must not be trusted there by default.
 	origins := []string{
 		"https://talesmud.io",
 		"https://www.talesmud.io",
-		"http://localhost:5000",
-		"http://127.0.0.1:5000",
-		"http://localhost:5173",
-		"http://127.0.0.1:5173",
-		"http://localhost:8010",
-		"http://127.0.0.1:8010",
+	}
+	if gin.Mode() != gin.ReleaseMode {
+		origins = append(origins,
+			"http://localhost:5000",
+			"http://127.0.0.1:5000",
+			"http://localhost:5173",
+			"http://127.0.0.1:5173",
+			"http://localhost:8010",
+			"http://127.0.0.1:8010",
+		)
 	}
 
 	for _, origin := range strings.Split(os.Getenv("CORS_ALLOWED_ORIGINS"), ",") {

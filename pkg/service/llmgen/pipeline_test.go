@@ -91,6 +91,12 @@ func TestPipelineServesFromCache(t *testing.T) {
 	}
 }
 
+func TestNPCDialogueIsNotCached(t *testing.T) {
+	if ttl := ConfigFromEnv().cacheTTL(TaskNPCDialogue); ttl != 0 {
+		t.Fatalf("NPC dialogue cache TTL = %v, want 0 (repeated asks must not replay the same reply)", ttl)
+	}
+}
+
 func TestPipelineRetriesInvalidJSON(t *testing.T) {
 	valid := `{"quests":[{"name":"Q","description":"D","category":"side","source":{"type":"auto"},"objectives":[{"id":"obj1","type":"custom","description":"x","checkScriptId":"s1","amount":1}],"rewards":{"xp":1}}]}`
 	client := &fakeClient{responses: []string{"not json at all", valid}, model: "m"}

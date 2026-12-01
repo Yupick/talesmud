@@ -479,8 +479,8 @@ TalesMUD is under active development. Upcoming features include:
 - [x] **Synchronise `user.LastSeen` / `user.IsOnline` / `user.LastCharacter` (presence race on the shared `*entities.User`)** — **Batch 23 Backend: closed**, per-user presence lock (`pkg/mudserver/game/presence.go`, `ApplyPresence`/`PresenceOf`) + detached `User.Snapshot()` persist + regression test `pkg/mudserver/presence_race_test.go` (0 `DATA RACE` with `-race`; QA-verified in §B23)
 - [ ] Dungeon instances in play (FASE 5.1 builder + `/api/dungeons` landed; spawn pendiente)
 - [x] **NPC runtime dialogue with LLM (Fase 6.3, cortes 1+2 — Batches 25–26)** — `ask <npc> [question]` answered by the LLM for `llm.enabled` NPCs, with persistent per-character memory (`npc_memories`, deterministic + async LLM summaries via `summarySource`) and structured personality (Big5/goals/secrets/relations, literal secret leaks rejected and secrets redacted from template reads for non-creators); degrades to the authored `talk` dialog otherwise
-- [ ] Remaining Fase 6.3 dialogue debt (free-text interception during an open session, auto-open on `talk`, `FallbackDialogID` consumer)
-- [ ] Wire the `npc_templates` table (repo exists, no consumer yet)
+- [x] **FASE 6.3 mechanisms B/C + error fallback** (B29: auto-open on `talk`, free-text continuation, `quest:<id>`; B31: `FallbackDialogID`/authored dialog on LLM error and no `npc.dialogue` cache). Remaining: short-term memory ring and full combat guardrails
+- [x] Wire the `npc_templates` table (B30/B31: service + REST + live spawn from templates)
 - [x] Guild/clan management (clan service, bank, panel; sin comando MUD `clan`)
 - [ ] Crafting and resource gathering systems
 - [ ] Player housing and customization

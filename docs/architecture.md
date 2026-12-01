@@ -127,7 +127,7 @@ Lectura rápida:
 | `cmd/tales` | Punto de entrada: flags `-import`, `-check`, `-config`; carga `.env`, aplica el gamemode (**`config/gamemode.yaml` por defecto si no hay `-config` y el fichero existe** → `auth: local`) y arranca `server.NewApp().Run()`. |
 | `pkg/server` | App Gin: rutas REST/WS, `GET /health`, middleware de autorización, tickets WS, landing/SPA embebida, arranque SSH. |
 | `pkg/server/handler` | Handlers HTTP por entidad (`rooms`, `items`, `npcs`, `quests`, `generate`, `device`, `localauth`, `guest`, `live`, `audit`…). |
-| `pkg/mudserver` | Servidor MUD: registro de sesiones, `Transport` (WS/SSH), fan-out por audiencia, ping/timeout, reemplazo seguro de sesión (cierre 4001). |
+| `pkg/mudserver` | Servidor MUD: registro de sesiones, `Transport` (WS/SSH), fan-out por audiencia, ping/timeout (JSON 60 s + heartbeat RFC6455 54 s / 90 s), reemplazo seguro de sesión (cierre 4001). |
 | `pkg/mudserver/game` | Loop de juego: comandos, salas, NPCs, spawners, instancias, quests, regeneración, fiestas, ops en vivo. |
 | `pkg/mudserver/game/commands` | Comandos del jugador: movimiento, `attack`/`cast`/`flee`, `say`/`tell`/`party`, **canales globales (`channels.go`: `chat <canal>`, atajos `general`/`lfg`/`roleplay`/`admin`)**, party extendido (`party_loot_ready.go`: `loot`, `readycheck`…), `pickup`/`equip`, `craft`/`gather`, etc. |
 | `pkg/mudserver/game/combat` | Instancias de combate por turnos: iniciativa, efectos de estado, timeouts, victoria/derrota/huida. |
@@ -239,7 +239,7 @@ sequenceDiagram
         W->>W: c.Set("userid", RefID), c.Set("user", user)
         W-->>B: continua con el upgrade
     end
-    B->>M: upgrade WebSocket (CheckOrigin contra lista CORS)
+    B->>M: upgrade WebSocket (same-origin o lista CORS)
     M->>M: attachSession() — sustituye la sesión previa y cierra la vieja con 4001
     M->>Q: enqueueUserJoined() — cola no bloqueante (joinqueue.go)
     Q->>GM: forwardJoins() envía OnUserJoined (única goroutine que puede bloquear)
@@ -256,12 +256,25 @@ Puntos importantes del flujo:
 2. **Middleware WS** (`WSAuthMiddleware`): ticket → si no, Bearer →
    `authenticateToken()`, que prueba en orden **guest HMAC → sesión de
    dispositivo → sesión local → Auth0 RS256**.
-3. **Origen**: el upgrade valida el `Origin` contra la misma lista que CORS
-   (`allowedCORSOrigins()` + `CORS_ALLOWED_ORIGINS`); un `Origin` vacío se
-   acepta (clientes no-navegadores).
+3. **Origen**: el upgrade valida el `Origin` con `OriginAllowedForHost`
+   (`mudserver.go`): el **mismo origen** (Host del `Origin` == cabecera `Host`,
+   case-insensitive) se acepta **siempre**, aunque no esté en la lista; la
+   allowlist CORS (`allowedCORSOrigins()` + `CORS_ALLOWED_ORIGINS`) solo
+   rechaza los **cross-origin** desconocidos; un `Origin` vacío se
+   acepta (clientes no-navegadores). La allowlist incluye
+   `talesmud.io`/`www.talesmud.io` siempre y los `localhost`/`127.0.0.1`
+   (`5000`, `5173`, `8010`) solo cuando `GIN_MODE != release`.
 4. **Sesión**: `attachSession` reemplaza la conexión anterior (registro
    stale-safe) y solo la conexión vigente puede marcar *offline* al cerrar.
-5. El loop de juego se lanza **antes** de `ListenAndServe`
+5. **Heartbeat (RFC6455, P3.1)**: `wsTransport.writeLoop` envía un frame de
+   control `Ping` cada **54 s** y, tras el upgrade, `HandleConnections` fija un
+   read deadline de **90 s** que renueva cada `Pong` (o `Ping` del cliente, que
+   se responde con `Pong`). Un peer que deja de responder se desconecta por el
+   cierre limpio de sesión existente (`detachSession`/`closeTransport`). El
+   `ping` JSON de aplicación de **60 s** (`{"type":"ping"}`) es independiente y
+   no cambia; SSH (`AttachExternal`) no se ve afectado. Tests:
+   `pkg/mudserver/heartbeat_test.go` (`go test -race`).
+6. El loop de juego se lanza **antes** de `ListenAndServe`
    (`app.mud.Run()` dentro de `setupRoutes`).
 
 ### 4.2 Entrada a sala, chat y combate
@@ -483,9 +496,14 @@ Notas de integración:
 
 * **Puerto del game client en dev**: el `Makefile` documenta `8080`, pero la
   lista CORS built-in de `pkg/server/server.go` incluye `5000` y **no**
-  `8080` (`public/app/README.md` también referencia `localhost:5000`).
-  Si el cliente acaba en otro puerto, hay que declararlo con
-  `CORS_ALLOWED_ORIGINS=http://localhost:8080`.
+  `8080` (`public/app/README.md` también referencia `localhost:5000`) — y solo
+  **fuera de `GIN_MODE=release`** (en `release` la lista se limita a
+  `talesmud.io`/`www.talesmud.io` + `CORS_ALLOWED_ORIGINS`).
+  Si el cliente acaba en otro puerto u origen, hay que declararlo con
+  `CORS_ALLOWED_ORIGINS=http://localhost:8080`. El caso same-origin
+  (`http://localhost:8010/play` en `release`) no necesita configuración: se
+  permite por coincidencia de `Host`. Tras un proxy, conservar el Host público
+  (`proxy_set_header Host $host`) o declarar ese origen.
 * *(Resuelto en el fork)* `LLM_PROVIDER` **ya aparece** en `.env.example` y en
   `docker-compose.yml`, y el handler ya usa `llm.NewFromEnv()`; upstream dejaba
   la factory sin cablear.

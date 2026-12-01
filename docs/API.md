@@ -27,8 +27,15 @@ ignorar campos y tipos de mensaje desconocidos.
   (`authsession`), token local (`authlocal`) o JWT Auth0 (RS256 + JWKS + audience/issuer).
   Usuario baneado → 403 `{"error":"Your account has been banned"}`.
 - **Roles** (`pkg/entities/user.go:5-9`): `player` (por defecto), `creator`, `admin`.
-- **CORS**: allowlist por defecto (talesmud.io + dev servers) ampliable con
-  `CORS_ALLOWED_ORIGINS` (`server.go:96-118`). Cabeceras de seguridad globales
+- **CORS**: allowlist por defecto = `https://talesmud.io` y
+  `https://www.talesmud.io` **siempre**; los orígenes locales
+  (`localhost`/`127.0.0.1` en `5000`, `5173`, `8010`) solo se incluyen **si
+  `GIN_MODE != release`** (el deploy real usa `GIN_MODE=release`). Ampliable en
+  cualquier modo con `CORS_ALLOWED_ORIGINS` (coma-separado, con trim)
+  (`server.go:110-137`). El **mismo origen** (HTTP y WebSocket) se acepta
+  siempre por coincidencia de `Host`, sin depender de la allowlist, así que
+  `http://localhost:8010/play` funciona también en `release`. Cabeceras de
+  seguridad globales
   (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) vía
   `SecurityHeadersMiddleware`.
 - **Auditoría**: las escrituras creator de CRUD (rooms, items, npcs, loottables,
@@ -350,6 +357,10 @@ codificado (`writeCoded`). Si la operación succeeds pero el audit falla → 500
 Sin `ADMIN_USER`/`ADMIN_PASSWORD`, o con credenciales inseguras (password < 12
 car. o débiles), el middleware responde 503 (`server.go:62-89`).
 
+> ⚠️ El Basic Auth viaja en base64: **no exponer `/admin/*` (ni el puerto
+> `8010`) sin TLS** — usar el proxy TLS o firewall/red privada; rotar el
+> secreto. Ver `docs/fork-setup.md` §5.2.
+
 ---
 
 ## 8. WebSocket de juego — `GET /ws`
@@ -359,12 +370,21 @@ car. o débiles), el middleware responde 503 (`server.go:62-89`).
 - Upgrade en `/ws` con `WSAuthMiddleware` (`pkg/server/auth.go:439-482`): ticket
   de un solo uso (`?ticket=` obtenido con `POST /api/ws-ticket`) **o** Bearer en
   cabecera. `access_token` en query → 401.
-- Origen validado contra la misma allowlist CORS (`OriginAllowed`,
-  `pkg/mudserver/mudserver.go:99-109`); origen vacío permitido (no-browser).
+- Origen validado con `OriginAllowedForHost`
+  (`pkg/mudserver/mudserver.go:122-137`): un **same-origin** (Host del `Origin`
+  == cabecera `Host`, sin distinguir mayúsculas) se acepta **siempre**, aunque
+  no esté en la allowlist; la allowlist CORS solo rechaza los **cross-origin**
+  desconocidos; origen vacío permitido (no-browser).
 - Una sesión nueva por usuario **reemplaza** la anterior con código de cierre
   **4001** ("session replaced"); los clientes no deben reconectar automática en
   ese código (`mudserver.go:38-43`).
-- El servidor envía `ping` (`{"type":"ping"}`) cada 60 s (`mudserver.go:175-195`).
+- Heartbeat de control **RFC6455** (P3.1): el servidor envía frames `Ping` cada
+  54 s y renueva su read deadline de 90 s con cada `Pong` (o con un `Ping` del
+  cliente, al que responde `Pong`). Un peer que no responde se desconecta por el
+  cierre normal de sesión. Los clientes en WebSocket (navegador) responden
+  automáticamente; SSH no participa.
+- El servidor envía `ping` (`{"type":"ping"}`) cada 60 s (`mudserver.go:175-195`)
+  — keepalive de **aplicación**, independiente del heartbeat de control anterior.
 - Sesiones guest: aviso a los 5 min de caducar y cierre al expirar.
 
 ### Mensajes cliente → servidor
