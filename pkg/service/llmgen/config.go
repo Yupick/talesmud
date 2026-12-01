@@ -34,10 +34,12 @@ func ConfigFromEnv() Config {
 			TaskCharacterName:        30 * time.Minute,
 			TaskCharacterDescription: 30 * time.Minute,
 			TaskQuestGenerate:        30 * time.Minute,
-			TaskNPCDialogue:          30 * time.Minute,
-			TaskNPCMemorySummary:     0,
-			TaskRoomDescription:      30 * time.Minute,
-			TaskDMNarration:          30 * time.Minute,
+			// Dialogue is always contextual (question + memory + turn count):
+			// caching it for 30 min replays the same reply to a repeated ask.
+			TaskNPCDialogue:      0,
+			TaskNPCMemorySummary: 0,
+			TaskRoomDescription:  30 * time.Minute,
+			TaskDMNarration:      30 * time.Minute,
 		},
 		Limiter:            NewWindowLimiter(envInt("LLM_RATE_PER_HOUR", 10), time.Hour),
 		GlobalTimeout:      60 * time.Second,

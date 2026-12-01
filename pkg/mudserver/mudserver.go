@@ -2,7 +2,9 @@ package mudserver
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +91,12 @@ type server struct {
 	Broadcast chan interface{}
 	Upgrader  websocket.Upgrader
 
+	// WebSocket heartbeat. Production uses the defaults; tests set short
+	// values to exercise pong renewal and the read-deadline disconnect path
+	// without sleeping for the real 54s/90s periods.
+	wsPingPeriod time.Duration
+	wsPongWait   time.Duration
+
 	// joins absorbs login bursts without blocking connection read loops;
 	// forwardJoins is the only goroutine that blocks on Game.OnUserJoined.
 	joins *joinQueue
@@ -110,6 +118,23 @@ func OriginAllowed(origin string, allowed []string) bool {
 		}
 	}
 	return false
+}
+
+// OriginAllowedForHost reports whether a browser Origin may open a WebSocket
+// served from host. Same-origin requests are always allowed, even when the
+// origin is not in the allowlist: the allowlist only gates cross-origin
+// access. An empty Origin is allowed (non-browser clients); anything else
+// falls back to OriginAllowed.
+func OriginAllowedForHost(origin, host string, allowed []string) bool {
+	if origin == "" {
+		return true
+	}
+	if parsed, err := url.Parse(origin); err == nil && parsed.Host != "" {
+		if strings.EqualFold(parsed.Host, host) {
+			return true
+		}
+	}
+	return OriginAllowed(origin, allowed)
 }
 
 // SetSessionHook installs a presentation-mode input owner. Nil keeps classic play.
@@ -143,13 +168,15 @@ func New(facade service.Facade, allowedOrigins []string) MUDServer {
 		Facade: facade,
 		Upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
-				return OriginAllowed(r.Header.Get("Origin"), origins)
+				return OriginAllowedForHost(r.Header.Get("Origin"), r.Host, origins)
 			},
 		},
-		Clients:   newClientRegistry(),
-		Broadcast: make(chan interface{}),
-		Game:      game,
-		joins:     newJoinQueue(joinQueueWarnAt),
+		Clients:      newClientRegistry(),
+		Broadcast:    make(chan interface{}),
+		Game:         game,
+		joins:        newJoinQueue(joinQueueWarnAt),
+		wsPingPeriod: defaultWSPingPeriod,
+		wsPongWait:   defaultWSPongWait,
 	}
 
 	if gamemode.ANSI() {
@@ -253,7 +280,54 @@ func (server *server) HandleConnections(c *gin.Context) {
 	// Make sure we close the connection when the function returns
 	defer ws.Close()
 
-	connection := server.attachSession(user, newWSTransport(ws, remoteIP))
+	pongWait := server.wsPongWait
+	if pongWait <= 0 {
+		pongWait = defaultWSPongWait
+	}
+	pingPeriod := server.wsPingPeriod
+	if pingPeriod <= 0 {
+		pingPeriod = defaultWSPingPeriod
+	}
+
+	// RFC6455 heartbeat (P3.1). The read deadline only advances when the peer
+	// proves it is alive: a pong in reply to our transport ping, or a client
+	// ping (which we answer with pong). Silence past pongWait makes ReadJSON
+	// fail, so the normal detach/close path tears down the session and its
+	// writeLoop instead of leaking a zombie connection.
+	if err := ws.SetReadDeadline(time.Now().Add(pongWait)); err != nil {
+		log.WithError(err).WithFields(log.Fields{
+			"userId":   user.ID,
+			"nickname": user.Nickname,
+			"ip":       remoteIP,
+		}).Warn("WS read deadline setup failed")
+		return
+	}
+	ws.SetPongHandler(func(string) error {
+		return ws.SetReadDeadline(time.Now().Add(pongWait))
+	})
+	// Same behaviour as gorilla's default ping handler (reply with a pong via
+	// the concurrency-safe WriteControl), plus a deadline renewal. The write
+	// deadline mirrors gorilla's own 1s bound for the pong reply. ErrCloseSent
+	// and temporary net errors are benign, exactly like gorilla's default.
+	ws.SetPingHandler(func(appData string) error {
+		err := ws.WriteControl(
+			websocket.PongMessage,
+			[]byte(appData),
+			time.Now().Add(time.Second),
+		)
+		if err == websocket.ErrCloseSent {
+			return nil
+		}
+		if ne, ok := err.(net.Error); ok && ne.Temporary() {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return ws.SetReadDeadline(time.Now().Add(pongWait))
+	})
+
+	connection := server.attachSession(user, newWSTransportConfig(ws, remoteIP, defaultWSWriteTimeout, pingPeriod))
 	// The read loop bounds this transport's lifetime: whatever path makes
 	// this handler return, the transport must be closed so its writeLoop
 	// goroutine leaves its select instead of leaking one goroutine per
@@ -275,6 +349,9 @@ func (server *server) HandleConnections(c *gin.Context) {
 			server.detachSession(user, connection)
 			break
 		}
+		// Any traffic proves the peer is alive: a client that keeps sending
+		// data but never answers control pings must not be dropped.
+		_ = ws.SetReadDeadline(time.Now().Add(pongWait))
 
 		if !server.ansiSession() && server.handleHello(user, msg) {
 			continue

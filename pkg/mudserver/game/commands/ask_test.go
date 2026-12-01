@@ -265,6 +265,44 @@ func TestAskProviderErrorStillAnswers(t *testing.T) {
 	}
 }
 
+func TestAskBlockedWhilePlayerInCombat(t *testing.T) {
+	env := newAskTestEnv(t, "Elder", &npc.LLMConfig{Enabled: true})
+	called := 0
+	env.game.SetNPCDialogueProvider(func(_ context.Context, _ game.NPCDialogueRequest) (game.NPCDialogueResult, error) {
+		called++
+		return game.NPCDialogueResult{Reply: "no debe hablarse en combate"}, nil
+	})
+
+	env.game.CombatController.InitiateCombat("ask-room", []*characters.Character{env.character}, []*npc.NPC{env.npc})
+
+	responses := env.process(t, "ask elder anything")
+	if called != 0 {
+		t.Fatalf("provider must not run during combat, called %d times", called)
+	}
+	if !askHas(responses, "cannot answer freely right now") {
+		t.Fatalf("expected combat guardrail notice, got %v", responses)
+	}
+}
+
+func TestAskBlockedWhileNPCInCombat(t *testing.T) {
+	env := newAskTestEnv(t, "Elder", &npc.LLMConfig{Enabled: true})
+	called := 0
+	env.game.SetNPCDialogueProvider(func(_ context.Context, _ game.NPCDialogueRequest) (game.NPCDialogueResult, error) {
+		called++
+		return game.NPCDialogueResult{Reply: "no debe hablarse en combate"}, nil
+	})
+
+	env.game.CombatController.InitiateCombat("ask-room", nil, []*npc.NPC{env.npc})
+
+	responses := env.process(t, "ask elder anything")
+	if called != 0 {
+		t.Fatalf("provider must not run while the NPC is in combat, called %d times", called)
+	}
+	if !askHas(responses, "cannot answer freely right now") {
+		t.Fatalf("expected combat guardrail notice, got %v", responses)
+	}
+}
+
 func TestAskWithoutProviderDegradesToAuthoredDialog(t *testing.T) {
 	env := newAskTestEnv(t, "Guide", &npc.LLMConfig{Enabled: true})
 	env.game.SetNPCDialogueProvider(nil)

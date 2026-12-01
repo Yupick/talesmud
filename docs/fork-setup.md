@@ -49,6 +49,9 @@ TRUSTED_PROXIES=127.0.0.1,::1
 > Nota: si `config/gamemode.yaml` está presente, sus `port:`/`sqlite_path:`
 > **pisan** este bloque (la base acaba en `data/talesmud.db`); `PORT=8010`
 > solo importa si no hay fichero de gamemode. Ver la precedencia de §2.1.
+> Este bloque es de **desarrollo**: en producción usa `GIN_MODE=release` (lo
+> fija el `docker-compose.yml`) — en `debug`/sin definir, los orígenes locales
+> vuelven a entrar en la allowlist CORS/WS (ver §6 y la nota de CORS de §3.1).
 
 ### 2.1 Auth local por defecto
 
@@ -150,13 +153,27 @@ El **game client en `/play`** se puede abrir también contra el backend directo
 el servidor de Vite/sirv con hot reload.
 
 > ⚠️ **CORS**: la lista *built-in* de `pkg/server/server.go` incluye
-> `http://localhost:5173`, `http://localhost:8010` y `http://localhost:5000`,
-> pero **no** `http://localhost:8080`. Si el game client te sirve en 8080 y el
-> navegador bloquea las peticiones, añade en `.env`:
+> `https://talesmud.io` y `https://www.talesmud.io` **siempre**; los orígenes
+> locales `http://localhost:5173`, `http://localhost:8010` y
+> `http://localhost:5000` (y sus `127.0.0.1`) solo se incluyen **si `GIN_MODE`
+> no es `release`** (por defecto — `.env.example` — y el `make dev` corren en
+> `debug`). Además **nunca** está
+> `http://localhost:8080`.
+>
+> El **mismo origen** (HTTP y WebSocket) se permite siempre por coincidencia
+> de `Host`, sin depender de la allowlist: por eso `docker compose` con
+> `GIN_MODE=release` sirviendo en `http://localhost:8010/play` funciona sin
+> configurar nada. El allowlist solo decide los accesos **cross-origin**.
+>
+> Si el game client te sirve en 8080 (u otro origen distinto al del backend) y
+> el navegador bloquea las peticiones, añade en `.env`:
 > ```dotenv
 > CORS_ALLOWED_ORIGINS=http://localhost:8080
 > ```
-> (la variable admite varias URLs separadas por comas).
+> (la variable admite varias URLs separadas por comas; se suma en cualquier
+> modo). Tras un proxy inverso, conserva el Host público
+> (`proxy_set_header Host $host`) o lista ese origen en
+> `CORS_ALLOWED_ORIGINS`.
 
 ### 3.2 Procesos individuales
 
@@ -312,6 +329,12 @@ Datos del `docker-compose.yml` actual:
 * **Puerto publicado**: `8010:8010` (único puerto del servicio `talesmud`).
 * **Modo**: `GIN_MODE=release`, base en `/app/data/talesmud.db`; la imagen
   trae `config/gamemode.yaml` en `/app/config/gamemode.yaml` (se aplica solo).
+* **CORS/WebSocket en `release`**: los orígenes locales **no** están en la
+  allowlist por defecto. El self-hosting local (`http://localhost:8010`) sigue
+  funcionando porque el **mismo origen** (HTTP y WebSocket) se permite por
+  coincidencia de `Host`. Tras un proxy/reverse (Caddy, nginx…) conserva el
+  Host público (`proxy_set_header Host $host`, `reverse_proxy` de Caddy lo hace
+  por defecto) **o** añade ese origen a `CORS_ALLOWED_ORIGINS`.
 * **Variables LLM** (se propagan con defaults):
   * `LLM_PROVIDER` → `ollama` (por defecto; `groq` o `none`/`off` alternativos)
   * `OLLAMA_BASE_URL` → `http://ollama:11434` (**dentro de la red compose**;
@@ -361,6 +384,27 @@ binario (`CGO_ENABLED=0`) y `alpine:3.21` como runtime no-root (`tales`),
 > El `README.md` upstream usa `docker-compose up -d` (con guion); el plugin
 > moderno es `docker compose up -d`.
 
+### 5.2 Exponer 8010: TLS, BasicAuth y `TRUSTED_PROXIES` (aviso P3.2)
+
+Advertencias de despliegue (auditoría P3.2; también en `artifacts/README.md`):
+
+* **`GET /admin/export` y `POST /admin/import` usan HTTP Basic** con
+  `ADMIN_USER`/`ADMIN_PASSWORD`: mínimo 12 caracteres, nada de
+  `admin`/`password`/`changeme`, y rota el secreto. Sin credenciales o con
+  password débil el middleware falla cerrado con **503**. El Basic Auth viaja
+  en base64: **sin TLS las credenciales son capturables**, así que **no expongas
+  `8010` directo a Internet** — tras el proxy TLS (Caddy/nginx) o con
+  firewall/red privada (el compose publica `8010:8010` y la app bindea
+  `0.0.0.0`).
+* **`TRUSTED_PROXIES` (o `trusted_proxies` en `config/gamemode.yaml`) es por
+  defecto solo loopback** (`127.0.0.1`, `::1`). Si el reverse proxy **no** corre
+  en loopback (p. ej. proxy en el host entrando por la puerta de la red Docker,
+  o en otra máquina), fija ahí su IP/CIDR: si no, Gin toma la IP del proxy como
+  cliente y **todos los usuarios comparten el mismo bucket de rate limit**.
+* `nginx/default.conf` ya reenvía `Host $host`, `X-Real-IP`,
+  `X-Forwarded-For`, `X-Forwarded-Proto`, TLS 80→443 y el upgrade de
+  WebSocket: para un proxy único no hace falta tocarlo.
+
 ---
 
 ## 6. Variables de entorno clave
@@ -370,11 +414,11 @@ binario (`CGO_ENABLED=0`) y `alpine:3.21` como runtime no-root (`tales`),
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `PORT` | `8010` (`.env.example` y `config/gamemode.yaml`) | Puerto HTTP/WS. **Si queda vacía el servidor no arranca** (`0.0.0.0:` sin puerto). Con el `gamemode.yaml` por defecto presente, el fichero **pisa** la variable (ver §2.1). |
-| `GIN_MODE` | `debug` (`debug`/`release`) | Modo Gin; el compose fija `release`. |
+| `GIN_MODE` | `debug` (`debug`/`release`) | Modo Gin; el compose fija `release`. **Define `GIN_MODE=release` en producción**: en `debug` los orígenes locales vuelven a entrar en la allowlist CORS/WS por defecto. |
 | `LOG_LEVEL` / `LOG_FILE` | `info` (código) / `logs/talesmud.log` (`.env.example` pone `debug`) | Nivel y fichero de log con rotación (retención 7 días). |
 | `SQLITE_PATH` | `./talesmud.db` (`.env.example`); `data/talesmud.db` (`config/gamemode.yaml`) | Ruta del fichero SQLite (Docker: `/app/data/talesmud.db`). Prioridad: fichero de gamemode > entorno (§2.1). |
-| `CORS_ALLOWED_ORIGINS` | vacío | Orígenes extra (separados por comas) además de los built-in: `talesmud.io`, `localhost:5000`, `localhost:5173`, `localhost:8010`. |
-| `TRUSTED_PROXIES` | `127.0.0.1,::1` | Proxies de confianza para `X-Forwarded-For` (rate limit de invitados). **No usar `0.0.0.0/0`.** |
+| `CORS_ALLOWED_ORIGINS` | vacío | Orígenes extra (separados por comas) añadidos **en cualquier modo** a los built-in. Built-in siempre: `https://talesmud.io`, `https://www.talesmud.io`. Built-in solo fuera de `release`: `localhost:5000`, `localhost:5173`, `localhost:8010` (y `127.0.0.1`). En `GIN_MODE=release` los orígenes locales/cross-origin hay que declararlos aquí. El mismo origen (HTTP y WS) se permite siempre por coincidencia de `Host`, sin usar esta lista. |
+| `TRUSTED_PROXIES` | `127.0.0.1,::1` | Proxies de confianza para `X-Forwarded-For` (rate limit de invitados). **No usar `0.0.0.0/0`.** Si el proxy no es loopback, fija su IP/CIDR (ver §5.2). |
 | `BACKGROUNDS_PATH` | `./uploads/backgrounds` | Imágenes de sala. |
 | `LANDING_PATH` | vacío | Directorio con `index.html` para servir una landing en `/`. |
 
@@ -384,7 +428,7 @@ binario (`CGO_ENABLED=0`) y `alpine:3.21` como runtime no-root (`tales`),
 |---|---|---|
 | `GUEST_SECRET` | aleatoria en cada arranque | Clave HMAC-SHA256 de los tokens de invitado. **Fijarla** para que las sesiones sobrevivan a un reinicio. |
 | `SESSION_SECRET` | `data/session.key` (se crea con modo 0600) | Firma HS256 de las sesiones de cuenta (device login y `auth: local`). |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | vacíos (desactivados) | Basic auth de `/admin/export` y `/admin/import`. Mínimo 12 caracteres; `admin`/`password`/`changeme` se rechazan. |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | vacíos (desactivados) | Basic auth de `/admin/export` y `/admin/import`. Mínimo 12 caracteres; `admin`/`password`/`changeme` se rechazan (si no, 503). **Sin TLS no protege credenciales** (ver §5.2). |
 | `AUTH_MODE` | **`local`** (fork: `.env.example`, `config/gamemode.yaml` y compose `${AUTH_MODE:-local}`) | `local` para login usuario/contraseña propio (sin Auth0); `auth0` para el proveedor externo. *Sin fichero de gamemode ni variable, el default del código es `auth0` (upstream).* |
 | `AUTH0_AUDIENCE` / `AUTH0_DOMAIN` / `AUTH0_WK_JWKS` | vacías | Solo con `AUTH_MODE=auth0`: verificación RS256 (aud+iss obligatorios) y caché JWKS. Con `AUTH_MODE=local` se ignoran. |
 | `VITE_AUTH0_DOMAIN` / `VITE_AUTH0_CLIENT_ID` / `VITE_AUTH0_AUDIENCE` | `VITE_AUTH0_DOMAIN=your-tenant.auth0.com` (placeholder), el resto vacío | **Build-time** del frontend (Docker build args / `netlify.toml`). Con `VITE_AUTH0_CLIENT_ID` vacío el cliente mantiene los placeholders y **no** inicializa Auth0 (`isAuth0Configured()` en `public/mud-client/src/authConfig.js`); solo rellénalas con `AUTH_MODE=auth0`. |
@@ -524,7 +568,7 @@ Notas:
 | `404` en `POST /api/auth/register` o `POST /api/auth/login` | El proceso no está en `auth: local` (`AUTH_MODE=auth0` o sin `config/gamemode.yaml`) | `AUTH_MODE=local` en `.env` y/o dejar `config/gamemode.yaml` (ver §2.1) |
 | `set AUTH0_AUDIENCE` (o similar) al hacer `docker compose up` | Estás usando un `docker-compose.yml` viejo (upstream) que sí exigía Auth0 | Usar el `docker-compose.yml` de este fork: Auth0 es opcional (`${AUTH0_*:-}`) y arranca con `AUTH_MODE=local` |
 | El contenedor queda `unhealthy` en `docker compose ps` | El backend no responde a `GET /health` (arranque lento o crash) | `docker compose logs talesmud`; el healthcheck espera 20 s y reintenta 3 veces (ver §5) |
-| `Blocked by CORS policy` desde el game client | Puerto no permitido | `CORS_ALLOWED_ORIGINS=http://localhost:8080` (o el puerto real) |
+| `Blocked by CORS policy` desde el game client | Puerto/origen **cross-origin** no permitido (con `GIN_MODE=release` los locales no están en la allowlist) | `CORS_ALLOWED_ORIGINS=http://localhost:8080` (o el puerto/origen real). Si el cliente se abre en el **mismo** origen que el backend (p. ej. `http://localhost:8010/play`) no hace falta nada: el same-origin se permite siempre. Si hay proxy delante, conservar el Host público o declarar ese origen. |
 | `401` al abrir `/ws` | Ticket caducado (60 s) o sin token | Reintentar: el cliente debe pedir de nuevo `POST /api/ws-ticket`; comprobar que no se pone `?access_token=` en la URL |
 | `503 AI generation is not configured` | Proveedor desactivado: `LLM_PROVIDER` vacío/`none`/desconocido, o `groq` sin `GROQ_API_KEY` | Ver §7: `LLM_PROVIDER=ollama` (no requiere key) o definir `GROQ_API_KEY` |
 | `500 Failed to generate name` o timeout con `LLM_PROVIDER=ollama` | Daemon parado, modelo no descargado o `OLLAMA_BASE_URL` mal | `ollama serve`, `ollama pull llama3.1`, revisar `OLLAMA_BASE_URL` (`localhost` fuera de compose, `ollama` dentro) y `LLM_TIMEOUT_SECONDS` |

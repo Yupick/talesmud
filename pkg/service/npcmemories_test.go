@@ -25,10 +25,10 @@ func newNPCMemoriesTestService(t *testing.T) NPCMemoriesService {
 func TestRecordTurnRebuildsDeterministicSummary(t *testing.T) {
 	svc := newNPCMemoriesTestService(t)
 
-	if _, err := svc.RecordTurn("npc-elder", "char-1", "first question", []string{"first fact"}); err != nil {
+	if _, err := svc.RecordTurn("npc-elder", "char-1", "first question", "", []string{"first fact"}); err != nil {
 		t.Fatalf("first turn: %v", err)
 	}
-	mem, err := svc.RecordTurn("npc-elder", "char-1", "second question", []string{"second fact"})
+	mem, err := svc.RecordTurn("npc-elder", "char-1", "second question", "", []string{"second fact"})
 	if err != nil {
 		t.Fatalf("second turn: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestRecordTurnRebuildsDeterministicSummary(t *testing.T) {
 		t.Fatalf("deterministic summary missing facts: %q", mem.Summary)
 	}
 
-	mem, err = svc.RecordTurn("npc-elder", "char-1", "third question", []string{"third fact"})
+	mem, err = svc.RecordTurn("npc-elder", "char-1", "third question", "", []string{"third fact"})
 	if err != nil {
 		t.Fatalf("third turn: %v", err)
 	}
@@ -54,10 +54,10 @@ func TestRecordTurnRebuildsDeterministicSummary(t *testing.T) {
 func TestRecordTurnPreservesLLMSummary(t *testing.T) {
 	svc := newNPCMemoriesTestService(t)
 
-	if _, err := svc.RecordTurn("npc-elder", "char-1", "first question", []string{"first fact"}); err != nil {
+	if _, err := svc.RecordTurn("npc-elder", "char-1", "first question", "", []string{"first fact"}); err != nil {
 		t.Fatalf("first turn: %v", err)
 	}
-	mem, err := svc.RecordTurn("npc-elder", "char-1", "second question", []string{"second fact"})
+	mem, err := svc.RecordTurn("npc-elder", "char-1", "second question", "", []string{"second fact"})
 	if err != nil {
 		t.Fatalf("second turn: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestRecordTurnPreservesLLMSummary(t *testing.T) {
 	}
 
 	for i := 0; i < 2; i++ {
-		mem, err = svc.RecordTurn("npc-elder", "char-1", "later question", []string{"later fact"})
+		mem, err = svc.RecordTurn("npc-elder", "char-1", "later question", "", []string{"later fact"})
 		if err != nil {
 			t.Fatalf("later turn %d: %v", i, err)
 		}
@@ -86,10 +86,10 @@ func TestRecordTurnPreservesLLMSummary(t *testing.T) {
 func TestRecordTurnPreservesExternalSummaryWithoutMarker(t *testing.T) {
 	svc := newNPCMemoriesTestService(t)
 
-	if _, err := svc.RecordTurn("npc-elder", "char-1", "first question", []string{"first fact"}); err != nil {
+	if _, err := svc.RecordTurn("npc-elder", "char-1", "first question", "", []string{"first fact"}); err != nil {
 		t.Fatalf("first turn: %v", err)
 	}
-	mem, err := svc.RecordTurn("npc-elder", "char-1", "second question", []string{"second fact"})
+	mem, err := svc.RecordTurn("npc-elder", "char-1", "second question", "", []string{"second fact"})
 	if err != nil {
 		t.Fatalf("second turn: %v", err)
 	}
@@ -101,12 +101,47 @@ func TestRecordTurnPreservesExternalSummaryWithoutMarker(t *testing.T) {
 		t.Fatalf("save external summary: %v", err)
 	}
 
-	mem, err = svc.RecordTurn("npc-elder", "char-1", "third question", []string{"third fact"})
+	mem, err = svc.RecordTurn("npc-elder", "char-1", "third question", "", []string{"third fact"})
 	if err != nil {
 		t.Fatalf("third turn: %v", err)
 	}
 	if mem.Summary != "Resumen externo sin marcador." {
 		t.Fatalf("external summary was overwritten: %q", mem.Summary)
+	}
+}
+
+func TestRecordTurnCapsRecentTurnRing(t *testing.T) {
+	client, err := sqlite.Open(filepath.Join(t.TempDir(), "npc-memories-ring.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	svc := NewNPCMemoriesServiceWithConfig(
+		repository.NewSQLiteFactory(client).NPCMemories(),
+		NPCMemoryConfig{SummaryAtTurns: 100, MaxTurns: 3},
+	)
+
+	for i := 1; i <= 5; i++ {
+		if _, err := svc.RecordTurn("npc-elder", "char-1", "pregunta "+string(rune('0'+i)), "respuesta "+string(rune('0'+i)), nil); err != nil {
+			t.Fatalf("turn %d: %v", i, err)
+		}
+	}
+
+	mem, err := svc.Get("npc-elder", "char-1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if len(mem.RecentTurns) != 3 {
+		t.Fatalf("recent turns = %d, want 3", len(mem.RecentTurns))
+	}
+	if mem.RecentTurns[0].Turn != 3 || mem.RecentTurns[0].UserLine != "pregunta 3" || mem.RecentTurns[0].NPCReply != "respuesta 3" {
+		t.Fatalf("unexpected oldest kept turn: %+v", mem.RecentTurns[0])
+	}
+	if mem.RecentTurns[2].Turn != 5 || mem.RecentTurns[2].UserLine != "pregunta 5" || mem.RecentTurns[2].NPCReply != "respuesta 5" {
+		t.Fatalf("unexpected newest turn: %+v", mem.RecentTurns[2])
+	}
+	if mem.LastUserLine != "pregunta 5" {
+		t.Fatalf("last user line = %q, want %q", mem.LastUserLine, "pregunta 5")
 	}
 }
 
@@ -141,7 +176,7 @@ func TestAdjustRelationClampsAndPersists(t *testing.T) {
 	}
 
 	// Recording a turn must preserve the relationship map.
-	mem, err = svc.RecordTurn("npc-elder", "char-rel", "hello", []string{"met the elder"})
+	mem, err = svc.RecordTurn("npc-elder", "char-rel", "hello", "", []string{"met the elder"})
 	if err != nil {
 		t.Fatalf("record turn: %v", err)
 	}

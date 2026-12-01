@@ -24,7 +24,8 @@ type NPCMemory struct {
 	CharacterID  string   `json:"characterId"`     // character the memory is about
 	Summary      string   `json:"summary"`         // 2-4 sentence summary of the relationship
 	Facts        []string `json:"facts,omitempty"` // key facts: "killed the Warden", "owes 5 coins"
-	Turns        int      `json:"turns"`           // recorded dialogue turns
+	Turns        int      `json:"turns"`           // recorded dialogue turns (window size, capped by MaxTurns)
+	TotalTurns   int      `json:"totalTurns"`      // lifetime turn counter; RecentTurns keeps the last MaxTurns entries
 	LastUserLine string   `json:"lastUserLine,omitempty"`
 	// Relations stores the NPC's dynamic sentiment toward targets that have
 	// interacted with it (normally "player"). It is keyed by target and
@@ -32,12 +33,23 @@ type NPCMemory struct {
 	// so it needs no migration.
 	Relations map[string]float64 `json:"relations,omitempty"`
 
+	// RecentTurns is the rolling window of dialogue turns used by the prompt.
+	// The most recent turns win; effectiveTurns slices this list at render time.
+	RecentTurns []NPCMemoryTurn `json:"recentTurns,omitempty"`
+
 	// SummarySource records who wrote Summary. An empty value means a legacy
 	// row; "deterministic" is rebuilt by RecordTurn, while "llm" is written by
 	// the async summariser and must never be clobbered by the deterministic
 	// rebuild. It is stored inside the JSON payload, so no migration is needed.
 	SummarySource string    `json:"summarySource,omitempty"`
 	Updated       time.Time `json:"updated"`
+}
+
+// NPCMemoryTurn is one bounded entry of the NPC-character turn ring.
+type NPCMemoryTurn struct {
+	Turn     int    `json:"turn"`
+	UserLine string `json:"userLine,omitempty"`
+	NPCReply string `json:"npcReply,omitempty"`
 }
 
 // Summary provenance markers.
