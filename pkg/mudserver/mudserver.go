@@ -2,6 +2,7 @@ package mudserver
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -306,13 +307,21 @@ func (server *server) HandleConnections(c *gin.Context) {
 	})
 	// Same behaviour as gorilla's default ping handler (reply with a pong via
 	// the concurrency-safe WriteControl), plus a deadline renewal. The write
-	// deadline mirrors gorilla's own 1s bound for the pong reply.
+	// deadline mirrors gorilla's own 1s bound for the pong reply. ErrCloseSent
+	// and temporary net errors are benign, exactly like gorilla's default.
 	ws.SetPingHandler(func(appData string) error {
-		if err := ws.WriteControl(
+		err := ws.WriteControl(
 			websocket.PongMessage,
 			[]byte(appData),
 			time.Now().Add(time.Second),
-		); err != nil {
+		)
+		if err == websocket.ErrCloseSent {
+			return nil
+		}
+		if ne, ok := err.(net.Error); ok && ne.Temporary() {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 		return ws.SetReadDeadline(time.Now().Add(pongWait))
@@ -340,6 +349,9 @@ func (server *server) HandleConnections(c *gin.Context) {
 			server.detachSession(user, connection)
 			break
 		}
+		// Any traffic proves the peer is alive: a client that keeps sending
+		// data but never answers control pings must not be dropped.
+		_ = ws.SetReadDeadline(time.Now().Add(pongWait))
 
 		if !server.ansiSession() && server.handleHello(user, msg) {
 			continue

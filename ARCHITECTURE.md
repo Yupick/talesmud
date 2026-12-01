@@ -300,10 +300,10 @@ The MUD server runs 4+ concurrent goroutines:
 
 Two independent keep-alives run on a WebSocket session:
 
-- **Control frames (RFC6455):** `wsTransport.writeLoop` sends a `PingMessage` every 54 s (`defaultWSPingPeriod`) via `WriteControl`, inside the same goroutine that writes data frames — the ticker stops with the transport's `done` channel and adds no goroutine. Right after the upgrade, `HandleConnections` sets a read deadline of 90 s (`defaultWSPongWait`); `SetPongHandler` and `SetPingHandler` renew it (the ping handler replies `Pong`). A peer that stops answering fails the read loop and is torn down by the existing `detachSession`/`closeTransport` path, so an idle/zombie client cannot hold a session or a `writeLoop`.
+- **Control frames (RFC6455):** `wsTransport.writeLoop` sends a `PingMessage` every 54 s (`defaultWSPingPeriod`) via `WriteControl`, inside the same goroutine that writes data frames — the ticker stops with the transport's `done` channel and adds no goroutine. Right after the upgrade, `HandleConnections` sets a read deadline of 90 s (`defaultWSPongWait`); **every successfully read inbound message renews it**, not only control `Pong`s — `SetPongHandler` renews on pong, `SetPingHandler` replies `Pong` and renews only if that write succeeded (it ignores `websocket.ErrCloseSent` and temporary `net.Error`s, like gorilla's default). A peer that goes completely silent fails the read loop and is torn down by the existing `detachSession`/`closeTransport` path, so a silent/zombie client cannot hold a session or a `writeLoop`; a client that keeps sending data but never answers control pings stays alive.
 - **Application JSON ping:** `handleClientTimeouts` still sends `{"type":"ping"}` every 60 s. It is a protocol message for the client, unrelated to the control-frame heartbeat.
 
-The heartbeat is WebSocket-only: SSH/Door sessions attach through `MUDServer.AttachExternal` and are unaffected. Tests: `pkg/mudserver/heartbeat_test.go` (a ponging peer stays alive past several deadline windows, a silent peer is closed without leaking `writeLoop`, and `Close` stays idempotent while the ping ticker runs); verified with `go test -race -count=1 ./pkg/mudserver`.
+The heartbeat is WebSocket-only: SSH/Door sessions attach through `MUDServer.AttachExternal` and are unaffected. Tests: `pkg/mudserver/heartbeat_test.go` (a ponging peer stays alive past several deadline windows, a silent peer is closed without leaking `writeLoop`, active inbound traffic and a client `Ping` each renew the deadline, and `Close` stays idempotent while the ping ticker runs); verified with `go test -race -count=1 ./pkg/mudserver`.
 
 #### Message Flow
 
@@ -1908,7 +1908,7 @@ main()
         ├── handleBroadcast()      // Global messages
         ├── handleTimeouts()       // app JSON ping every 60s
         │
-        ├── Per-client read loops  // WebSocket read loops (90s pong/read deadline)
+        ├── Per-client read loops  // WebSocket read loops (90s read deadline, renewed by any inbound message)
         │
         └── Per-connection writeLoop   // sole writer + RFC6455 ping ticker (54s); exits when the transport closes
 ```
@@ -2048,7 +2048,7 @@ Guest sessions use HMAC-SHA256 tokens (not Auth0 JWTs):
 2. **In-Memory State** - Game state cache not distributed
 3. **Channel Buffers** - Fixed size (20) and single-consumer sends remain a structural constraint; the self-deadlock they caused at ≥200 connections was fixed in Batch 20 and closed by QA in B21 (see "Batch 19 QA blocker" under Concurrency Model and `docs/qa/REGRESSION_REPORT.md` §B19.7/§B21), but a send to `onMessageReceived` from the game-loop goroutine is still a self-deadlock and must stay inline
 4. **Synchronous SQLite writes on the hot path** - mitigated in Batch 20: `LastSeen`/`IsOnline` are persisted only on connect/disconnect instead of two `Update` writes per client message (§B19.6-1); the writes themselves are now serialised per user by the presence lock (Batch 23, see Thread Safety); other writes still block the calling goroutine
-5. **Slow WebSocket consumers** - mitigated in Batch 20: `wsTransport.Send` enqueues to a per-connection queue and every frame is written under a `SetWriteDeadline` (10 s), so a non-reading client is disconnected rather than stalling broadcast/ping rounds (§B19.6-2); the companion `writeLoop` leak found by QA in §B21.5 was fixed in Batch 22 (transport closed idempotently on disconnect). P3.1 adds the complementary idle/zombie case: a peer that stops answering the RFC6455 control pings is disconnected by the 90 s read deadline through the same clean close path (see "WebSocket Heartbeat (RFC6455)")
+5. **Slow WebSocket consumers** - mitigated in Batch 20: `wsTransport.Send` enqueues to a per-connection queue and every frame is written under a `SetWriteDeadline` (10 s), so a non-reading client is disconnected rather than stalling broadcast/ping rounds (§B19.6-2); the companion `writeLoop` leak found by QA in §B21.5 was fixed in Batch 22 (transport closed idempotently on disconnect). P3.1 adds the complementary idle/zombie case: a peer that goes completely silent is disconnected by the 90 s read deadline (renewed by any inbound message, so an actively sending client is never dropped) through the same clean close path (see "WebSocket Heartbeat (RFC6455)")
 
 ### Potential Improvements
 

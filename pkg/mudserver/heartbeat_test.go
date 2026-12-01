@@ -131,6 +131,88 @@ func TestWebsocketHeartbeatKeepsPongingPeerAlive(t *testing.T) {
 	h.waitDetached(t, 3*time.Second)
 }
 
+// TestWebsocketActiveTrafficRenewsReadDeadline covers a client that keeps
+// sending application data but never answers control pings. Gorilla only
+// auto-pongs while ReadMessage runs, so this peer deliberately never reads.
+// Each successful ReadJSON on the server must renew the read deadline, keeping
+// the session attached well past 3x pongWait.
+func TestWebsocketActiveTrafficRenewsReadDeadline(t *testing.T) {
+	const pongWait = 150 * time.Millisecond
+	h := newWSHeartbeatHarness(t, pongWait, 30*time.Millisecond)
+	ws := h.dial(t)
+
+	stop := make(chan struct{})
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		ticker := time.NewTicker(45 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				// "hello" is consumed before command dispatch, so it never
+				// saturates OnMessageReceived.
+				if err := ws.WriteJSON(map[string]string{"type": "hello"}); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	time.Sleep(4 * pongWait) // >3x the pongWait deadline window
+
+	if _, ok := h.srv.Clients.Get(h.user.ID); !ok {
+		close(stop)
+		t.Fatal("active client that sends data but no pongs was detached")
+	}
+	close(stop)
+	<-writerDone
+
+	_ = ws.Close()
+	h.waitDetached(t, 3*time.Second)
+}
+
+// TestWebsocketClientPingRenewsReadDeadline covers the other liveness proof:
+// a peer that sends control pings. The server's SetPingHandler replies with a
+// pong and renews the read deadline, so the session survives without pongs.
+func TestWebsocketClientPingRenewsReadDeadline(t *testing.T) {
+	const pongWait = 150 * time.Millisecond
+	h := newWSHeartbeatHarness(t, pongWait, 30*time.Millisecond)
+	ws := h.dial(t)
+
+	stop := make(chan struct{})
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		ticker := time.NewTicker(45 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				if err := ws.WriteControl(websocket.PingMessage, []byte("keepalive"), time.Now().Add(time.Second)); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	time.Sleep(4 * pongWait)
+
+	if _, ok := h.srv.Clients.Get(h.user.ID); !ok {
+		close(stop)
+		t.Fatal("client sending control pings was detached")
+	}
+	close(stop)
+	<-writerDone
+
+	_ = ws.Close()
+	h.waitDetached(t, 3*time.Second)
+}
+
 // TestWebsocketSilentPeerClosedByReadDeadline is the zombie case: the peer
 // connects but never reads, so it never sees a ping and never sends a pong.
 // The server read deadline must expire, run the normal detach path and stop

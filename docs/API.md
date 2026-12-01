@@ -379,9 +379,11 @@ car. o débiles), el middleware responde 503 (`server.go:62-89`).
   **4001** ("session replaced"); los clientes no deben reconectar automática en
   ese código (`mudserver.go:38-43`).
 - Heartbeat de control **RFC6455** (P3.1): el servidor envía frames `Ping` cada
-  54 s y renueva su read deadline de 90 s con cada `Pong` (o con un `Ping` del
-  cliente, al que responde `Pong`). Un peer que no responde se desconecta por el
-  cierre normal de sesión. Los clientes en WebSocket (navegador) responden
+  54 s y renueva su read deadline de 90 s con **cualquier mensaje entrante
+  exitoso** (cada `Pong`, un `Ping` del cliente al que responde `Pong`, o
+  tráfico ordinario). Un peer en silencio total se desconecta por el
+  cierre normal de sesión; un cliente que sigue enviando datos permanece
+  conectado. Los clientes en WebSocket (navegador) responden
   automáticamente; SSH no participa.
 - El servidor envía `ping` (`{"type":"ping"}`) cada 60 s (`mudserver.go:175-195`)
   — keepalive de **aplicación**, independiente del heartbeat de control anterior.

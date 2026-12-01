@@ -57,7 +57,7 @@ Prioridades verificadas contra el árbol de trabajo (2026-10-30, Batch 28):
 
 - **Structured WebSocket Protocol**
   - Optional protocol-1 `hello` negotiation preserves existing clients and command input.
-  - RFC6455 heartbeat: control `Ping` every 54 s with a 90 s pong/read deadline; a silent (zombie) peer is disconnected through the normal session close. The 60 s application `{"type":"ping"}` is a separate keep-alive and is unchanged. SSH sessions are unaffected. Tests: `pkg/mudserver/heartbeat_test.go` (`-race`).
+  - RFC6455 heartbeat: control `Ping` every 54 s with a 90 s read deadline renewed by **any** inbound message (pong, client ping, or ordinary traffic); a totally silent (zombie) peer is disconnected through the normal session close. The 60 s application `{"type":"ping"}` is a separate keep-alive and is unchanged. SSH sessions are unaffected. Tests: `pkg/mudserver/heartbeat_test.go` (`-race`).
   - Item `examine`/`inspect` adds `examineResult` with stats, value, description, and explicit effect lines alongside the original prose. The play client builds the RoomTextOverlay item card from `examineResult` when present (effects as explicit lines), with prose-parse fallback.
   - Guest sessions report `characterSelected.guest`; reconnecting during a live fight restores the web battle roster, turn, target, and deadline immediately.
   - Additive fields use `omitempty`; clients ignore unknown fields and types. See `docs/structured-messages.md`.
@@ -848,7 +848,7 @@ The acting character is passed in the request (query string for `GET`, JSON body
 
 ### WebSocket
 - `GET /ws` - Game connection (authenticated)
-- **Heartbeat RFC6455 (P3.1):** el `writeLoop` de `wsTransport` envía un frame de control `Ping` cada 54 s (`defaultWSPingPeriod`); tras el upgrade, `HandleConnections` fija un read deadline de 90 s (`defaultWSPongWait`) que renueva cada `Pong` (o `Ping` del cliente, respondido con `Pong`). Un peer que no responde se desconecta por el cierre limpio existente (`detachSession`/`closeTransport`), sin filtrar `writeLoop`. El ping JSON de aplicación `{"type":"ping"}` cada 60 s sigue existiendo y es independiente. SSH (`AttachExternal`) no se ve afectado. Tests: `pkg/mudserver/heartbeat_test.go`, verificados con `go test -race`.
+- **Heartbeat RFC6455 (P3.1):** el `writeLoop` de `wsTransport` envía un frame de control `Ping` cada 54 s (`defaultWSPingPeriod`); tras el upgrade, `HandleConnections` fija un read deadline de 90 s (`defaultWSPongWait`) que **renueva cualquier mensaje entrante exitoso**, no solo el `Pong` (o el `Ping` del cliente, respondido con `Pong`; el handler de ping ignora `ErrCloseSent` y errores net temporales como el default de gorilla y solo renueva si el pong se escribió bien). Un peer en silencio total se desconecta por el cierre limpio existente (`detachSession`/`closeTransport`), sin filtrar `writeLoop`; un cliente que sigue enviando datos sin responder a los pings permanece conectado. El ping JSON de aplicación `{"type":"ping"}` cada 60 s sigue existiendo y es independiente. SSH (`AttachExternal`) no se ve afectado. Tests: `pkg/mudserver/heartbeat_test.go`, verificados con `go test -race`.
 
 ## File Statistics
 

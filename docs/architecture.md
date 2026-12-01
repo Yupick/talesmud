@@ -268,9 +268,11 @@ Puntos importantes del flujo:
    stale-safe) y solo la conexión vigente puede marcar *offline* al cerrar.
 5. **Heartbeat (RFC6455, P3.1)**: `wsTransport.writeLoop` envía un frame de
    control `Ping` cada **54 s** y, tras el upgrade, `HandleConnections` fija un
-   read deadline de **90 s** que renueva cada `Pong` (o `Ping` del cliente, que
-   se responde con `Pong`). Un peer que deja de responder se desconecta por el
-   cierre limpio de sesión existente (`detachSession`/`closeTransport`). El
+   read deadline de **90 s** que **renueva cualquier mensaje entrante
+   exitoso** (pong, `Ping` del cliente — respondido con `Pong` — o tráfico
+   ordinario). Un peer en silencio total se desconecta por el
+   cierre limpio de sesión existente (`detachSession`/`closeTransport`); un
+   cliente que sigue enviando datos no cae. El
    `ping` JSON de aplicación de **60 s** (`{"type":"ping"}`) es independiente y
    no cambia; SSH (`AttachExternal`) no se ve afectado. Tests:
    `pkg/mudserver/heartbeat_test.go` (`go test -race`).
