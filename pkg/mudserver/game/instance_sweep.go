@@ -47,6 +47,10 @@ func (g *Game) SweepInstanceRooms() InstanceSweepStats {
 	if !roomPresent(all, startID) {
 		startID = ""
 	}
+	live := map[string]bool{}
+	if g.RoomInstances != nil && g.RoomInstances.mgr != nil {
+		live = g.RoomInstances.mgr.LiveDungeonRoomIDs()
+	}
 
 	chars, err := g.Facade.CharactersService().FindAll()
 	if err != nil {
@@ -56,15 +60,15 @@ func (g *Game) SweepInstanceRooms() InstanceSweepStats {
 			if ch == nil || ch.ID == "" {
 				continue
 			}
-			if g.moveSweptCharacter(all, ch, startID) {
+			if g.moveSweptCharacter(all, ch, startID, live) {
 				stats.CharactersMoved++
 			}
 		}
 	}
 
-	stats.NPCsDeleted = g.deleteCloneNPCs()
-	stats.SpawnersDeleted = g.deleteCloneSpawners()
-	stats.RoomsDeleted = g.deleteCloneRooms(all)
+	stats.NPCsDeleted = g.deleteCloneNPCs(live)
+	stats.SpawnersDeleted = g.deleteCloneSpawners(live)
+	stats.RoomsDeleted = g.deleteCloneRooms(all, live)
 
 	log.WithFields(log.Fields{
 		"roomsDeleted":    stats.RoomsDeleted,
@@ -75,11 +79,11 @@ func (g *Game) SweepInstanceRooms() InstanceSweepStats {
 	return stats
 }
 
-func (g *Game) moveSweptCharacter(all map[string]*rooms.Room, ch *characters.Character, startID string) bool {
+func (g *Game) moveSweptCharacter(all map[string]*rooms.Room, ch *characters.Character, startID string, live map[string]bool) bool {
 	var roomName string
 	var destID string
 	err := g.Facade.CharactersService().Modify(ch.ID, func(stored *characters.Character) error {
-		if stored == nil || !needsSweepMove(all, stored.CurrentRoomID) {
+		if stored == nil || live[stored.CurrentRoomID] || !needsSweepMove(all, stored.CurrentRoomID) {
 			return errSweepSkip
 		}
 		fallback := ""
@@ -142,7 +146,7 @@ func placeOffline(roomsSvc service.RoomsService, all map[string]*rooms.Room, cha
 	}
 }
 
-func (g *Game) deleteCloneNPCs() int {
+func (g *Game) deleteCloneNPCs(live map[string]bool) int {
 	if g.Facade.NPCsService() == nil {
 		return 0
 	}
@@ -156,6 +160,9 @@ func (g *Game) deleteCloneNPCs() int {
 		if npcRow == nil || npcRow.Entity == nil || !instances.IsCloneID(npcRow.ID) {
 			continue
 		}
+		if live[npcRow.CurrentRoomID] || live[npcRow.SpawnRoomID] {
+			continue
+		}
 		if err := g.Facade.NPCsService().Delete(npcRow.ID); err != nil {
 			log.WithError(err).WithField("npcID", npcRow.ID).Warn("instance sweep: failed to delete npc copy")
 			continue
@@ -165,7 +172,7 @@ func (g *Game) deleteCloneNPCs() int {
 	return n
 }
 
-func (g *Game) deleteCloneSpawners() int {
+func (g *Game) deleteCloneSpawners(live map[string]bool) int {
 	if g.Facade.NPCSpawnersService() == nil {
 		return 0
 	}
@@ -182,6 +189,9 @@ func (g *Game) deleteCloneSpawners() int {
 		if !instances.IsCloneID(sp.ID) && !instances.IsCloneID(sp.RoomID) {
 			continue
 		}
+		if live[sp.RoomID] {
+			continue
+		}
 		if err := g.Facade.NPCSpawnersService().Delete(sp.ID); err != nil {
 			log.WithError(err).WithField("spawnerID", sp.ID).Warn("instance sweep: failed to delete spawner")
 			continue
@@ -191,10 +201,10 @@ func (g *Game) deleteCloneSpawners() int {
 	return n
 }
 
-func (g *Game) deleteCloneRooms(all map[string]*rooms.Room) int {
+func (g *Game) deleteCloneRooms(all map[string]*rooms.Room, live map[string]bool) int {
 	ids := make([]string, 0)
 	for id := range all {
-		if instances.IsCloneID(id) {
+		if instances.IsCloneID(id) && !live[id] {
 			ids = append(ids, id)
 		}
 	}

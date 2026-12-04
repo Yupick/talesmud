@@ -59,14 +59,16 @@ SPA del repo (`public/app`), enlace **World Builder** desde el menú de cuenta.
 |---|---|---|
 | `L` | Editor de clases y balance (`ClassesEditor.svelte`) | **CRUD REST**: con token creator/admin carga y guarda en `/api/classes` (`GET/POST/PUT/DELETE`, `POST /api/classes/:id/duplicate`). Cada guardado valida y escribe el YAML de `data/classes/`, luego recarga el catálogo; solo cae a `localStorage` si la red no está disponible |
 | `N` | Fábrica de NPCs / mobs (`NpcFactory.svelte`) | plantillas en `localStorage` (`mud-client.npc-factory.v1`, módulo puro `npcFactory.js` con validación de rangos); sincronización REST **best-effort** con token de sesión creador: pull con `GET /api/npcs/templates` y push con `POST /api/npcs` / `PUT /api/npcs/:id`; sin token, solo local |
-| `D` | Dungeon Builder (`DungeonBuilder.svelte`) | **corte inicial FASE 5.1 con persistencia (Batch 19)**: grid clickable, salas, corredores, encuentros y loot tables, validación (entrada→salida por BFS, solapes) y modo de prueba; biblioteca con `localStorage` como fuente de verdad + sincronización **best-effort** a `GET/POST/PUT/DELETE /api/dungeons` con sesión creator (degrada a local con aviso si no hay rol/red) |
+| `D` | Dungeon Builder (`DungeonBuilder.svelte`) | **FASE 5.1**: grid clickable, salas, corredores, encuentros y loot tables, validación (entrada→salida por BFS, solapes) y modo de prueba; biblioteca con `localStorage` como fuente de verdad + sincronización **best-effort** a `GET/POST/PUT/DELETE /api/dungeons` con sesión creator (degrada a local con aviso si no hay rol/red). Con sesión creator, `POST /api/dungeons/:id/spawn` crea una instancia viva; los jugadores usan `dungeon enter\|leave\|list` |
 | `A` | Audit log (`AuditPanel.svelte`) | `GET /api/audit` (creator-gated, `limit` ≤ 500); **filtros, búsqueda y CSV se calculan en el navegador** (no hay filtros server-side: el endpoint devuelve las últimas escrituras y ya) |
 | `C` / `M` | clan y DMs | paneles de jugador, ver [`clans.md`](clans.md), [`dms.md`](dms.md) |
 
-* **Dungeon Builder (`D`)**: corte inicial de FASE 5.1; con token de creador
-  sincroniza la biblioteca contra `/api/dungeons` (mejor esfuerzo) y con
-  `localStorage` como respaldo; sin token o con error de red solo local (exporta
-  JSON además). El editor de clases (`L`) sí persiste en el servidor cuando hay
+* **Dungeon Builder (`D`)**: FASE 5.1; con token de creador sincroniza la
+  biblioteca contra `/api/dungeons` (mejor esfuerzo) y con `localStorage` como
+  respaldo; sin token o con error de red solo local (exporta JSON además). Un
+  creador puede instanciar un diseño con `POST /api/dungeons/:id/spawn`; en
+  juego se entra/sale con `dungeon enter|leave` y se listan con `dungeon list`.
+  El editor de clases (`L`) sí persiste en el servidor cuando hay
   token creator/admin: valida y escribe los YAML de `data/classes/` vía
   `/api/classes` y recarga el catálogo en caliente. Contrato REST completo en
   [`../API.md`](../API.md).

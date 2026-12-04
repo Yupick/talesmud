@@ -557,6 +557,9 @@ func (f *fakeQuestValidationFacade) NPCMemoriesService() NPCMemoriesService {
 	return nil
 }
 func (f *fakeQuestValidationFacade) DungeonsService() DungeonsService { return nil }
+func (f *fakeQuestValidationFacade) DungeonInstancesService() DungeonInstancesService {
+	return nil
+}
 func (f *fakeQuestValidationFacade) NPCTemplatesService() NPCTemplatesService {
 	return nil
 }

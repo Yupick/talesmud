@@ -76,6 +76,7 @@ func (g *Game) handleRoomUpdates() {
 	if g.RoomInstances != nil {
 		g.RoomInstances.Expire(now)
 	}
+	g.expireDungeonInstances(now)
 
 	if allRooms, err := g.Facade.RoomsService().FindAll(); err == nil {
 		// Timed cleanup of unclaimed combat/player ground drops (junk vs important TTLs).

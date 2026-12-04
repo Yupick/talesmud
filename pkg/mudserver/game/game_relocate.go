@@ -31,9 +31,6 @@ func (g *Game) RelocateCharacter(char *characters.Character, userID, destRoomID 
 			if uerr := g.Facade.RoomsService().Update(oldRoom.ID, oldRoom); uerr != nil {
 				log.WithError(uerr).WithField("roomID", oldRoom.ID).Warn("RelocateCharacter: failed to update old room")
 			}
-			if inst := g.GetRoomInstances(); inst != nil && inst.IsClone(oldRoomID) {
-				inst.NoteLeave(char.ID, oldRoomID, destRoomID)
-			}
 		}
 	}
 
@@ -51,6 +48,14 @@ func (g *Game) RelocateCharacter(char *characters.Character, userID, destRoomID 
 		return nil, false
 	}
 	char.CurrentRoomID = destRoomID
+	// Notify the instance manager only after the character's CurrentRoomID is
+	// persisted. Dungeon cleanup reads characters from storage and would
+	// otherwise try to relocate the character out of a room they already left.
+	if oldRoomID != "" {
+		if inst := g.GetRoomInstances(); inst != nil && inst.IsClone(oldRoomID) {
+			inst.NoteLeave(char.ID, oldRoomID, destRoomID)
+		}
+	}
 	g.NoteNeedGreedMemberLeft(char.ID)
 	g.NotePlayerEntered(char.ID, destRoomID)
 

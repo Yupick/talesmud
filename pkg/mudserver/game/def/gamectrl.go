@@ -113,6 +113,15 @@ type OnlinePlayer struct {
 	LastSeen      time.Time
 }
 
+// DungeonInstanceInfo is one active dungeon instance for the list command.
+type DungeonInstanceInfo struct {
+	ID          string
+	DungeonID   string
+	EntryRoomID string
+	Occupants   int
+	ExpiresAt   time.Time
+}
+
 // PartyInviteTTL is how long a pending party invite stays valid.
 const PartyInviteTTL = 45 * time.Second
 
@@ -134,6 +143,7 @@ type RoomInstanceCtrl interface {
 	NoteLeave(characterID, fromRoomID, toRoomID string)
 	DestroyCharacterInstance(characterID string)
 	IsClone(roomID string) bool
+	DungeonExitTarget(characterID, fromRoomID string) (string, bool)
 	Generate(characterID string, playerLevel int32, spec instances.ProcSpec) (instances.ProcResult, error)
 	Expire(now time.Time)
 }
@@ -348,6 +358,12 @@ type GameCtrl interface {
 	// LLM-driven NPC. Generation runs off the command loop when the game is
 	// running.
 	RequestNPCDialogue(req NPCDialogueRequest) NPCDialogueStatus
+	// DungeonEnter joins or creates a dungeon instance for the character.
+	EnterDungeon(char *characters.Character, userID, target string) (instanceID, entryRoomID string, err error)
+	// DungeonLeave restores the saved return room and leaves the instance.
+	LeaveDungeon(char *characters.Character, userID string) (instanceID string, err error)
+	// DungeonList lists active dungeon instances (QA/operator view).
+	DungeonList() ([]DungeonInstanceInfo, error)
 	// NotifyDM posts a DM narration event (non-blocking, may be throttled/silenced).
 	NotifyDM(e DMEvent)
 	// DMNarratorEnabled reports whether a narrator is installed.

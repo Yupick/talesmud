@@ -26,5 +26,6 @@ type Factory interface {
 	DMChannels() DMRepository
 	NPCMemories() NPCMemoriesRepository
 	Dungeons() DungeonsRepository
+	DungeonInstances() DungeonInstancesRepository
 	Close() error
 }

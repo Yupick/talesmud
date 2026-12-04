@@ -21,6 +21,7 @@ import (
 	"github.com/talesmud/talesmud/pkg/classkit"
 	dbsqlite "github.com/talesmud/talesmud/pkg/db/sqlite"
 	"github.com/talesmud/talesmud/pkg/devicecode"
+	dungeonent "github.com/talesmud/talesmud/pkg/entities/dungeons"
 	"github.com/talesmud/talesmud/pkg/gamemode"
 	mud "github.com/talesmud/talesmud/pkg/mudserver"
 	"github.com/talesmud/talesmud/pkg/mudserver/game"
@@ -542,6 +543,26 @@ func (app *app) setupRoutes() {
 		llmRT.installNPCDialogueProvider(liveGame, app.Facade)
 		if liveGame != nil {
 			npcTemplates.Spawner = liveGame.SpawnNPCTemplate
+			dungeons.Spawner = func(def *dungeonent.DungeonDefinition) (*handler.DungeonSpawnResultDTO, error) {
+				var result *handler.DungeonSpawnResultDTO
+				var spawnErr error
+				if err := liveGame.Call(func() {
+					spawned, err := liveGame.SpawnDungeon(def)
+					if err != nil {
+						spawnErr = err
+						return
+					}
+					result = &handler.DungeonSpawnResultDTO{
+						InstanceID:  spawned.InstanceID,
+						EntryRoomID: spawned.EntryRoomID,
+						RoomIDs:     spawned.RoomIDs,
+						ExpiresAt:   spawned.ExpiresAt,
+					}
+				}); err != nil {
+					return nil, err
+				}
+				return result, spawnErr
+			}
 		}
 		creator := protected.Group("")
 		creator.Use(CreatorMiddleware())
@@ -671,6 +692,7 @@ func (app *app) setupRoutes() {
 			creator.POST("dungeons", dungeons.Create)
 			creator.PUT("dungeons/:id", dungeons.Update)
 			creator.DELETE("dungeons/:id", dungeons.Delete)
+			creator.POST("dungeons/:id/spawn", dungeons.Spawn)
 
 			// NPC/mob templates (FASE 5.3)
 			creator.POST("npc-templates", npcTemplates.Create)

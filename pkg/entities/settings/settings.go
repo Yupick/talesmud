@@ -23,6 +23,15 @@ type ServerSettings struct {
 	// MutedHealthRuleIDs are content-health rules whose hits are counted
 	// separately and do not fail a check.
 	MutedHealthRuleIDs []string `json:"mutedHealthRuleIDs,omitempty"`
+
+	// MaxDungeonInstances caps concurrent live dungeon instances (0 = unlimited).
+	MaxDungeonInstances int `json:"maxDungeonInstances"`
+	// MaxDungeonPlayersPerInstance caps occupants in one dungeon instance
+	// (0 = unlimited).
+	MaxDungeonPlayersPerInstance int `json:"maxDungeonPlayersPerInstance"`
+	// DungeonInstanceTTLMinutes is how long a dungeon instance lives before it
+	// expires. Values <= 0 fall back to 30 minutes.
+	DungeonInstanceTTLMinutes int `json:"dungeonInstanceTTLMinutes"`
 }
 
 // NewDefaultServerSettings returns settings with default values.
@@ -30,11 +39,14 @@ func NewDefaultServerSettings() *ServerSettings {
 	e := entities.NewEntity()
 	e.ID = "server-settings"
 	return &ServerSettings{
-		Entity:           e,
-		ServerName:       "TalesMUD",
-		About:            "",
-		GuestsAllowed:    true,
-		MaxGuestAccounts: 20,
-		StartRoomID:      "",
+		Entity:                       e,
+		ServerName:                   "TalesMUD",
+		About:                        "",
+		GuestsAllowed:                true,
+		MaxGuestAccounts:             20,
+		StartRoomID:                  "",
+		MaxDungeonInstances:          8,
+		MaxDungeonPlayersPerInstance: 5,
+		DungeonInstanceTTLMinutes:    30,
 	}
 }

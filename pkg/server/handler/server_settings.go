@@ -36,6 +36,10 @@ func (h *ServerSettingsHandler) UpdateServerSettings(c *gin.Context) {
 
 	log.Info("Updating server settings")
 
+	if err := service.ValidateServerSettings(&s); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	if err := h.Service.Update(&s); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

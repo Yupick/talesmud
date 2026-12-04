@@ -22,6 +22,14 @@ type Instance struct {
 	Procedural bool
 	ExpiresAt  time.Time
 	Created    time.Time
+
+	// Kind is empty for legacy cellar/procedural copies and KindDungeon for
+	// FASE 5.1 dungeon instances.
+	Kind        string
+	DungeonID   string
+	EntryRoomID string
+	ReturnRooms map[string]string
+	Persistent  bool
 }
 
 // Manager tracks live cellar instances. Destroyed when empty.
@@ -159,6 +167,11 @@ func (m *Manager) ReturnRoom(characterID string) string {
 	inst := m.instances[m.byCharacter[characterID]]
 	if inst == nil {
 		return ""
+	}
+	if inst.Kind == KindDungeon {
+		if ret := inst.ReturnRooms[characterID]; ret != "" {
+			return ret
+		}
 	}
 	return inst.HubRoomID
 }

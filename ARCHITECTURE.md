@@ -12,7 +12,7 @@
 
 NPC movement configuration is persisted with templates/spawners; runtime clocks and engagement holds are memory-only. Structured examine, aggression markers, guest identity and reattach combat snapshots extend messages additively; optional `hello` negotiates capabilities without dispatching a command. See [structured messages](docs/structured-messages.md).
 
-Dungeon authoring (FASE 5.1) adds an independent data path: the play client's Dungeon Builder (key `D`) keeps designs in `localStorage` and mirrors them best-effort to `/api/dungeons`, served by `handler/dungeons.go` → `DungeonsService` → `Factory.Dungeons()` → table `dungeons` (`definition` is an opaque JSON blob). Nothing instantiates dungeon designs in the game yet. FASE 5.3 adds the `npc_templates` table + `Factory.NPCTemplates()` (blueprints shaped by the client's `npcFactory.js`, with `Behavior`/`Scaling` raw JSON from `npcBehavior.js`). B30 wires the service and creator REST (`/api/npc-templates`): create/update attempt a best-effort live spawn when the blueprint has `spawnRoomId` + `spawnCount`, and `POST /api/npc-templates/:id/spawn` forces one instance. `GET /api/npcs/templates` still reads the `npcs` collection for compatibility. Contextual quests reach gameplay through the `offer` command (`game/commands/offer.go` + `game/quest_offer.go`), whose provider is installed at startup in `pkg/server/llm.go`. Contract: `docs/API.md`.
+Dungeon authoring (FASE 5.1) adds an independent data path: the play client's Dungeon Builder (key `D`) keeps designs in `localStorage` and mirrors them best-effort to `/api/dungeons`, served by `handler/dungeons.go` → `DungeonsService` → `Factory.Dungeons()` → table `dungeons` (`definition` is an opaque JSON blob). The runtime compiles a saved definition on the game loop (`pkg/mudserver/game/dungeon_runtime.go`, `pkg/instances/dungeon.go`): `POST /api/dungeons/:id/spawn` creates a persisted `dungeon_instances` row with a room snapshot, entry/exit rooms and encounter spawns; `dungeon enter|leave|list` manages membership and return rooms; TTL and caps come from `ServerSettings`; startup reconciliation and the instance sweep evict and clean expired or orphaned instances. FASE 5.3 adds the `npc_templates` table + `Factory.NPCTemplates()` (blueprints shaped by the client's `npcFactory.js`, with `Behavior`/`Scaling` raw JSON from `npcBehavior.js`). B30 wires the service and creator REST (`/api/npc-templates`): create/update attempt a best-effort live spawn when the blueprint has `spawnRoomId` + `spawnCount`, and `POST /api/npc-templates/:id/spawn` forces one instance. `GET /api/npcs/templates` still reads the `npcs` collection for compatibility. Contextual quests reach gameplay through the `offer` command (`game/commands/offer.go` + `game/quest_offer.go`), whose provider is installed at startup in `pkg/server/llm.go`. Contract: `docs/API.md`.
 
 Progression (Phases 2.3 and 2.4) adds three modules with narrow responsibilities: `pkg/entities/characters/derive.go` derives combat-facing stats and folds in talent ranks, `pkg/talents` is a pure-data talent catalog (12 talents, 3 categories), and `pkg/mudserver/game/leveling` owns the XP curve plus the one-point-per-5-levels milestones. Talent/prestige player input is two commands (`commands/talents.go`, `commands/prestige.go`); state travels inside the `characters.data` JSON document (`CharacterTalents`), so there is no new table. Client-side Phase 3.x work is pure helpers in `public/mud-client/src/game/` (`commandHistory.js`, `minimapDirections.js`) plus responsive breakpoints. Design: `docs/design/PHASE2_4_PROGRESSION.md`.
 
@@ -785,6 +785,7 @@ type Facade interface {
     DMService() DMService
     NPCMemoriesService() NPCMemoriesService
     DungeonsService() DungeonsService
+    DungeonInstancesService() DungeonInstancesService
 
     Runner() scripts.ScriptRunner
 }
@@ -811,6 +812,7 @@ type Facade interface {
 | GuestStatsService | Guest usage counters behind `GET /api/admin/stats/guests*` |
 | NPCMemoriesService | Windowed long-term NPC memory over `npc_memories` (keyed `<npcTemplateID>::<characterID>`, §6.3). Exposed on the facade and consumed by the game since Batch 25 (`loadNPCMemoryFull`/`recordNPCMemoryTurn` in `pkg/server/llm.go` feed the `ask` dialogue provider); since Batch 26 it also persists async LLM summaries (`triggerNPCMemorySummaryIfNeeded`, `TaskNPCMemorySummary`) with provenance (`SummarySource`: `"deterministic"` \| `"llm"`), which later deterministic rebuilds respect |
 | DungeonsService | Dungeon designs for FASE 5.1: validates name/grid/opaque `definition` JSON, preserves `CreatedAt` on update, backs `/api/dungeons` |
+| DungeonInstancesService | Live/expired dungeon instances (`dungeon_instances`): create/update/find by id or dungeon, status (`active`/`expired`/`closed`), occupants, return rooms, room snapshot and encounter plan; backs the runtime commands and spawn endpoint |
 
 `pkg/worldmap` is a layout compiler (not a facade service). `Compile` pins authored coords, clusters by area, and packs zones apart; `Reveal` applies per-character discovery. `worldmap.MarkOn` records entered rooms on the character document during `TakeExit`, party-follow relocation, and character select. Party Follow v1 pulls online followers only after a normal exit walk.
 
@@ -928,10 +930,11 @@ Most repositories wrap the generic JSON store and add filtered lookups. A few ad
 - **`ClanRepository`** (`clans_sqlite.go`) — wraps four generic tables (`clans`, `clan_members`, `clan_invites`, `clan_bank_ledger`). `AddMember` enforces one clan per character (checked before insert, backed by a unique index on `characterID`+`clanID`). `Deposit`/`Withdraw` update the clan bank and append an immutable ledger row.
 - **`DMRepository`** (`dm_sqlite.go`) — custom implementation because `dm_messages` has real projection columns. `FindOrCreateChannel` canonicalizes the two participant IDs so a pair maps to exactly one channel; `FindMessagesSince` uses `channel_id`/`sent_at` directly.
 - **`DungeonsRepository`** (`dungeons_sqlite.go`, FASE 5.1) — single `dungeons` table; list filtering by `name`/`author` via `json_extract` indexes. The `definition` blob is stored/returned as authored (opaque JSON).
+- **`DungeonInstancesRepository`** (`dungeon_instances_sqlite.go`, FASE 5.1 runtime) — `dungeon_instances` table with the full `DungeonInstance` in `(id, data)` JSON; indexes on `$.dungeonId`, `$.status` and `$.expiresAt` support enter/list/reconcile.
 - **`NPCTemplatesRepository`** (`npc_templates_sqlite.go`, FASE 5.3) — `npc_templates` table of mob/NPC blueprints authored by the client's NPC factory, with `Behavior`/`Scaling` kept as raw JSON; indexes on `name` and `role`. `Drop()` exists for tests. **No service/route consumes it yet.**
 - **`NPCMemoriesRepository`** (`npcmemories_sqlite.go`) — long-term NPC memory rows for Fase 6.3, backed by `NPCMemoriesService`.
 
-Exposed through `Factory` as `Clans()`, `DMChannels()`, `Dungeons()`, `NPCTemplates()` and `NPCMemories()`.
+Exposed through `Factory` as `Clans()`, `DMChannels()`, `Dungeons()`, `DungeonInstances()`, `NPCTemplates()` and `NPCMemories()`.
 
 ### Database Layer (`pkg/db/` + `pkg/db/sqlite/`)
 
@@ -977,6 +980,7 @@ NewQueryParams().
 | audit_log | Content edit history with before/after snapshots and undo metadata |
 | ssh_keys | SSH public keys proven by signature challenge |
 | dungeons | Dungeon designs (FASE 5.1): name/grid metadata + opaque `definition` JSON; indexes on `name`, `author` |
+| dungeon_instances | Live/historical dungeon instances (FASE 5.1 runtime): definition id, entry/rooms snapshot, occupants, return rooms, encounter plan, status and expiry; indexes on `dungeonId`, `status`, `expiresAt` |
 | npc_templates | NPC/mob blueprints (FASE 5.3): entity `pkg/entities/npcs/templates.go`, `Behavior`/`Scaling` raw JSON; indexes on `name`, `role`. Repo exists, no service/route consumer yet |
 | npc_memories | Long-term NPC memories (Fase 6.3), keyed `<npcTemplateID>::<characterID>` |
 
@@ -1496,7 +1500,9 @@ type DMMessage struct {  // alias: dm.Message
 
 ### Dungeon Entity (`pkg/entities/dungeons/`)
 
-`Dungeon` embeds `entities.Entity` plus `Name`, `Description`, `GridWidth`, `GridHeight`, `Author`, `Tags`, `Definition json.RawMessage`, `CreatedAt` and `UpdatedAt`. `Definition` is the opaque blob exported by the client builder (`dungeonLibrary.js`): `DungeonsService` validates only that it is valid JSON, never interprets it. List reads return a summary DTO without `definition`; `GET /api/dungeons/:id` returns the full document. Nothing in the game instantiates a `Dungeon` yet.
+`Dungeon` embeds `entities.Entity` plus `Name`, `Description`, `GridWidth`, `GridHeight`, `Author`, `Tags`, `Definition json.RawMessage`, `CreatedAt` and `UpdatedAt`. `Definition` is the opaque blob exported by the client builder (`dungeonLibrary.js`): `DungeonsService` validates only that it is valid JSON, never interprets it. List reads return a summary DTO without `definition`; `GET /api/dungeons/:id` returns the full document. The runtime compiles it on spawn; the stored definition itself is unchanged.
+
+`DungeonInstance` (`pkg/entities/dungeons/instance.go`) embeds `entities.Entity` and stores `DungeonID`, `EntryRoomID`, `RoomIDs`, the generated `Rooms` snapshot, `Occupants`, `ReturnRooms` (character id → room id), `Status` (`active`/`expired`/`closed`), `CreatedAt`, `ExpiresAt` and the encounter `Spawns` plan (`roomId`/`templateId`/`count`). It persists in `dungeon_instances` so a restart can reconcile occupancy and rebuild live rooms without recompiling the definition.
 
 ### NPCTemplate Entity (`pkg/entities/npcs/templates.go`, FASE 5.3)
 
@@ -1747,7 +1753,7 @@ Player-facing guides: `docs/user/clans.md`, `docs/user/dms.md`,
 
 Two authoring overlays live in the play client and share the same shortcut arbitration as the social panels:
 
-- **Dungeon Builder (key `D`, FASE 5.1)** — `game/ui/DungeonBuilder.svelte` over pure modules `game/dungeonBuilder.js` (grid, rooms, corridors, encounters, loot tables, BFS entry→exit validation, overlap detection, test mode) and `game/dungeonLibrary.js` (export/import of the opaque `definition`). `src/api/dungeons.js` reads/writes `/api/dungeons` with the session JWT when the user is a creator; `localStorage` stays the source of truth and any 401/403/404 or network failure degrades to local storage with a visible warning. The panel id is `dungeonBuilder` in `keyboardShortcuts.js` and is listed in `ShortcutSheet.svelte`.
+- **Dungeon Builder (key `D`, FASE 5.1)** — `game/ui/DungeonBuilder.svelte` over pure modules `game/dungeonBuilder.js` (grid, rooms, corridors, encounters, loot tables, BFS entry→exit validation, overlap detection, test mode) and `game/dungeonLibrary.js` (export/import of the opaque `definition`). `src/api/dungeons.js` reads/writes `/api/dungeons` with the session JWT when the user is a creator; `localStorage` stays the source of truth and any 401/403/404 or network failure degrades to local storage with a visible warning. A creator can compile the saved design with `POST /api/dungeons/:id/spawn`; in play, `dungeon enter|leave|list` manages the resulting instances. The panel id is `dungeonBuilder` in `keyboardShortcuts.js` and is listed in `ShortcutSheet.svelte`.
 - **NPC factory (key `N`, Batches 16/19)** — `game/ui/NpcFactory.svelte` + `game/npcFactory.js` (template shape, range validation, payload mapping) with `localStorage` (`mud-client.npc-factory.v1`) and best-effort `GET /api/npcs/templates` / `POST`/`PUT /api/npcs` when a creator token exists (`src/api/npcs.js`).
 - **Level scaling helper** — `game/npcBehavior.js` (`scaleTemplate(template, targetLevel)`, deterministic rates; serializable state machine + `toLuaBehavior()` as preview/export only). Consumed by the factory UI; the server never runs it. Tests: `npcBehavior_test.mjs`, `npcFactory_test.mjs`, `dungeonBuilder_test.mjs`, `dungeonLibrary_test.mjs`, `api/dungeons_test.mjs`.
 
