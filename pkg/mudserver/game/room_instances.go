@@ -29,11 +29,28 @@ func (a *roomInstanceAdapter) Enter(characterID, hubID, destID string) (string, 
 }
 
 func (a *roomInstanceAdapter) NoteLeave(characterID, fromRoomID, toRoomID string) {
+	if a == nil || a.mgr == nil {
+		return
+	}
+	if a.mgr.IsDungeonRoom(fromRoomID) {
+		if a.mgr.SameDungeonInstance(fromRoomID, toRoomID) {
+			return
+		}
+		a.game.noteDungeonLeave(characterID)
+		return
+	}
 	deleted := a.mgr.NoteLeave(a.game.Facade.RoomsService(), characterID, fromRoomID, toRoomID)
 	a.dropNPCs(deleted)
 }
 
 func (a *roomInstanceAdapter) DestroyCharacterInstance(characterID string) {
+	if a == nil || a.mgr == nil {
+		return
+	}
+	if a.mgr.IsDungeonCharacter(characterID) {
+		a.game.detachDungeonCharacter(characterID)
+		return
+	}
 	deleted := a.mgr.DestroyCharacterInstance(a.game.Facade.RoomsService(), characterID)
 	a.dropNPCs(deleted)
 }
@@ -47,6 +64,14 @@ func (a *roomInstanceAdapter) ReturnRoom(characterID string) string {
 		return ""
 	}
 	return a.mgr.ReturnRoom(characterID)
+}
+
+// DungeonExitTarget resolves a dynamic "out" exit for one character.
+func (a *roomInstanceAdapter) DungeonExitTarget(characterID, fromRoomID string) (string, bool) {
+	if a == nil || a.mgr == nil {
+		return "", false
+	}
+	return a.mgr.DungeonExitTarget(characterID, fromRoomID)
 }
 
 // Generate builds a private room line and spawns the planned encounters.

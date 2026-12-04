@@ -189,14 +189,20 @@ func (server *server) Run() {
 
 	log.WithTime(time.Now()).Info("MUD Server starting ...")
 
+	// Drain game messages before reconciliation can relocate characters and
+	// emit room-leave/enter messages. No player can connect until Run returns.
+	go server.receiveMessages()
+
 	// Drop leftover instance copies before any player can connect.
 	// ListenAndServe runs only after setupRoutes returns, and this call
 	// returns before the game loop starts, so the sweep is done first.
 	if server.Game != nil {
+		// Restore live dungeon instances from their persisted snapshots before
+		// the sweep would otherwise delete their clone rooms.
+		server.Game.ReconcileDungeonInstances()
 		server.Game.SweepInstanceRooms()
 	}
 
-	go server.receiveMessages()
 	go server.Game.Run()
 	go server.forwardJoins()
 	go server.handleBroadcastMessages()

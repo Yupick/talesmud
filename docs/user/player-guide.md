@@ -59,9 +59,11 @@ Para más personajes: `newcharacter` (`nc`); para cambiar de uno ya creado:
 Ninguna se activa mientras escribes en la consola. Fuente:
 `public/mud-client/src/game/Game.svelte` (`onShortcutKey`). La hoja `?` del
 cliente (`ShortcutSheet.svelte`) lista C/M/K/L/I/N/D/A, `1`–`9`, Tab, Escape y
-`?`. `I` abre/cierra el inventario y `D` el Dungeon Builder (FASE 5.1, corte
-inicial: grid, salas, encuentros, loot y modo de prueba; con creador conectado
-guarda la biblioteca en `/api/dungeons` y si no, solo local). `N` abre la
+`?`. `I` abre/cierra el inventario y `D` el Dungeon Builder (FASE 5.1: grid,
+salas, encuentros, loot y modo de prueba; con creador conectado guarda la
+biblioteca en `/api/dungeons` y si no, solo local). Los creadores pueden
+instanciar un diseño y los jugadores entrar/salir con `dungeon enter|leave` y
+listar con `dungeon list` (ver [`commands.md`](commands.md) §6). `N` abre la
 fábrica de NPCs/mobs.
 
 ---

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +19,19 @@ import (
 // exportDefinition JSON blob owned by the frontend builder.
 type DungeonsHandler struct {
 	Service service.DungeonsService
+
+	// Spawner, when set, compiles the definition into a live instance. It is
+	// wired to game.Game.SpawnDungeon through game.Call in server.go. Nil makes
+	// POST /api/dungeons/:id/spawn return 503.
+	Spawner func(def *dungeons.DungeonDefinition) (*DungeonSpawnResultDTO, error)
+}
+
+// DungeonSpawnResultDTO is the stable response of the creator spawn endpoint.
+type DungeonSpawnResultDTO struct {
+	InstanceID  string    `json:"instanceId"`
+	EntryRoomID string    `json:"entryRoomId"`
+	RoomIDs     []string  `json:"roomIds"`
+	ExpiresAt   time.Time `json:"expiresAt"`
 }
 
 // dungeonSummaryDTO is the list/create/update payload. Definition is omitted
@@ -196,4 +210,37 @@ func (h *DungeonsHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// Spawn handles POST /api/dungeons/:id/spawn (creator-gated). It compiles the
+// stored definition into a new live instance and returns its entry/room ids.
+func (h *DungeonsHandler) Spawn(c *gin.Context) {
+	def, err := h.Service.FindByID(c.Param("id"))
+	if err != nil || def == nil {
+		if err != nil && !dungeonErrIsMissing(err) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusNotFound, gin.H{"error": "dungeon not found"})
+		return
+	}
+	if h.Spawner == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "dungeon runtime is unavailable"})
+		return
+	}
+	result, err := h.Spawner(def)
+	if err != nil {
+		var runtimeErr *service.DungeonRuntimeError
+		if errors.As(err, &runtimeErr) && runtimeErr.Code > 0 {
+			c.JSON(runtimeErr.Code, gin.H{"error": runtimeErr.Message})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if result == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "dungeon runtime returned no instance"})
+		return
+	}
+	c.JSON(http.StatusCreated, result)
 }

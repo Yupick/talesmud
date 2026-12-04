@@ -381,3 +381,16 @@ type DungeonsRepository interface {
 	FindByAuthor(author string) ([]*dungeons.DungeonDefinition, error)
 	Delete(id string) error
 }
+
+// DungeonInstancesRepository provides access to persisted live dungeon
+// instances (FASE 5.1 runtime).
+type DungeonInstancesRepository interface {
+	Drop() error
+	Create(inst *dungeons.DungeonInstance) (*dungeons.DungeonInstance, error)
+	Update(id string, inst *dungeons.DungeonInstance) error
+	FindByID(id string) (*dungeons.DungeonInstance, error)
+	FindAll() ([]*dungeons.DungeonInstance, error)
+	FindByDungeonID(dungeonID string) ([]*dungeons.DungeonInstance, error)
+	FindActive() ([]*dungeons.DungeonInstance, error)
+	Delete(id string) error
+}

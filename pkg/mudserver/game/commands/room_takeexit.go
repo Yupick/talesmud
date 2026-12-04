@@ -42,7 +42,19 @@ func TakeExit(exit string) RoomCommand {
 			game.InterruptRest(message.Character)
 
 			destID := exit.Target
-			templateDest, _ := game.GetFacade().RoomsService().FindByID(exit.Target)
+			if isDungeonOut(exit) {
+				if inst := game.GetRoomInstances(); inst != nil {
+					if target, ok := inst.DungeonExitTarget(characterID, room.ID); ok {
+						destID = target
+					}
+				}
+			}
+			if destID == "" {
+				log.WithFields(log.Fields{"room": room.ID, "characterID": characterID}).Warn("TakeExit: dynamic dungeon exit has no destination")
+				game.SendMessage() <- message.Reply("You can't go that way.")
+				return true
+			}
+			templateDest, _ := game.GetFacade().RoomsService().FindByID(destID)
 			if inst := game.GetRoomInstances(); inst != nil && !inst.IsClone(room.ID) &&
 				instances.CrossingIntoInstance(room, templateDest, exit) {
 				if cloned, ierr := inst.Enter(characterID, room.ID, exit.Target); ierr == nil && cloned != "" {
@@ -138,7 +150,11 @@ func TakeExit(exit string) RoomCommand {
 
 				// Party Follow v1: only a normal exit walk. Teleports, portals,
 				// instance crossings, bindstones, and scripts do not pull.
-				game.PullPartyFollowers(character, room.ID, next.ID, partyFollowAllowed(exit, next.ID))
+				followAllowed := partyFollowAllowed(exit, next.ID)
+				if isDungeonOut(exit) {
+					followAllowed = false
+				}
+				game.PullPartyFollowers(character, room.ID, next.ID, followAllowed)
 				game.NotePlayerEntered(character.ID, next.ID)
 
 				return true
@@ -147,6 +163,24 @@ func TakeExit(exit string) RoomCommand {
 			game.SendMessage() <- message.Reply("You can't go that way.")
 			return true
 		}
+		return false
+	}
+}
+
+func isDungeonOut(ex rooms.Exit) bool {
+	if ex.Params == nil {
+		return false
+	}
+	v, ok := ex.Params["dungeonOut"]
+	if !ok {
+		return false
+	}
+	switch value := v.(type) {
+	case bool:
+		return value
+	case string:
+		return strings.EqualFold(value, "true")
+	default:
 		return false
 	}
 }

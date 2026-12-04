@@ -29,6 +29,7 @@ type Facade interface {
 	DMService() DMService
 	NPCMemoriesService() NPCMemoriesService
 	DungeonsService() DungeonsService
+	DungeonInstancesService() DungeonInstancesService
 	NPCTemplatesService() NPCTemplatesService
 
 	Runner() scripts.ScriptRunner
@@ -56,6 +57,7 @@ type facade struct {
 	dms   DMService
 	npcm  NPCMemoriesService
 	dgs   DungeonsService
+	dis   DungeonInstancesService
 	nts   NPCTemplatesService
 	sr    scripts.ScriptRunner
 	repos repository.Factory
@@ -112,6 +114,7 @@ func NewFacade(repos repository.Factory, runner scripts.ScriptRunner) Facade {
 		dms:   NewDMService(repos.DMChannels()),
 		npcm:  NewNPCMemoriesService(repos.NPCMemories()),
 		dgs:   NewDungeonsService(repos.Dungeons()),
+		dis:   NewDungeonInstancesService(repos.DungeonInstances()),
 		nts:   NewNPCTemplatesService(repos.NPCTemplates()),
 		sr:    runner,
 		repos: repos,
@@ -214,6 +217,10 @@ func (f *facade) NPCMemoriesService() NPCMemoriesService {
 
 func (f *facade) DungeonsService() DungeonsService {
 	return f.dgs
+}
+
+func (f *facade) DungeonInstancesService() DungeonInstancesService {
+	return f.dis
 }
 
 func (f *facade) NPCTemplatesService() NPCTemplatesService {

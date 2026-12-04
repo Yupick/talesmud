@@ -191,6 +191,7 @@ Lecturas para cualquier usuario autenticado; escrituras **creator**. El campo
 | POST | `/api/dungeons` | **creator** | 201 resumen creado; 400 validación; 403 sin rol |
 | PUT | `/api/dungeons/:id` | **creator** | 200 resumen actualizado; 400; 404 id desconocido |
 | DELETE | `/api/dungeons/:id` | **creator** | 204 sin contenido; 404 |
+| POST | `/api/dungeons/:id/spawn` | **creator** | 201 instancia creada; 400 definición no compilable; 404; 409 límite de instancias; 503 runtime no disponible |
 
 Resumen (`dungeonSummaryDTO`):
 
@@ -224,9 +225,31 @@ Validación de servicio: `name` y rejilla requeridas (`must be…`/`required` �
 El detalle del cliente (`public/mud-client/src/api/dungeons.js`) usa esta misma
 ruta y degrada a `localStorage` ante 401/403/404 o fallo de red.
 
-**Pendiente/no implementado aún**: no existe endpoint de "compile/run" de una
-mazmorra ni spawn de instancias desde estas definiciones; la persistencia es
-solo la biblioteca de diseños.
+**Runtime en juego (FASE 5.1, implementado).** `POST /api/dungeons/:id/spawn`
+compila la `definition` guardada (grid → salas, entrada, salidas y encuentros) y
+crea una instancia viva persistida en `dungeon_instances`; **no mueve al
+creador**. Respuesta:
+
+```json
+{
+  "instanceId": "…",
+  "entryRoomId": "…",
+  "roomIds": ["…"],
+  "expiresAt": "2026-12-03T12:30:00Z"
+}
+```
+
+Los jugadores entran y salen por WebSocket con
+`dungeon enter <definitionID|instanceID>`, `dungeon leave` (alias `exit`) y
+`dungeon list`. `enter` reutiliza una instancia activa no llena de esa
+definición o crea una nueva según los límites; las salidas de celda `exit`
+exponen una salida dinámica `out`. La instancia se persiste con su snapshot de
+salas/ocupantes/encuentros y expira por TTL (`dungeonInstanceTTLMinutes`); al
+expirar o cerrarse se desaloja a cada personaje a su sala de retorno o al start
+room y se limpian salas y NPCs. Límites en `ServerSettings`:
+`maxDungeonInstances` y `maxDungeonPlayersPerInstance` (`0` = ilimitado);
+`dungeonInstanceTTLMinutes` (`0` usa 30). La reconciliación de arranque y el
+sweep de instancias reparan ocupantes/salas huérfanas antes de aceptar jugadores.
 
 ---
 
@@ -262,7 +285,7 @@ array; GET `:id` → entidad (404 si falta); POST → entidad creada; PUT `:id` 
 | GET/POST/PUT/DELETE | `/api/skills` · `/api/skills/:id` | Habilidades; `/api/spells` y `/api/spells/:id` son alias de las mismas rutas |
 | GET/POST/PUT/DELETE | `/api/classes` · `/api/classes/:id` | Clases del class-kit (`data/classes/*.yaml`); `GET` sin token mantiene el catálogo público |
 | POST | `/api/classes/:id/duplicate` | Duplica una clase; body opcional `{id, name}`, por defecto `<id>_copy` |
-| GET/PUT | `/api/settings` | Ajustes del servidor (`ServerSettings`) |
+| GET/PUT | `/api/settings` | Ajustes del servidor (`ServerSettings`); incluye `maxDungeonInstances`, `maxDungeonPlayersPerInstance` y `dungeonInstanceTTLMinutes`. `PUT` reemplaza el documento completo: enviar todos los campos para no resetear límites a `0` (ilimitado) |
 | GET/POST/DELETE | `/api/backgrounds` · `/api/backgrounds/upload` · `/api/backgrounds/:filename` | Upload multipart, máx 10 MB, png/jpg/jpeg/webp |
 | GET | `/api/world/graph` · `/api/world/rooms-minimal` | Datos del grafo para el mapa del editor |
 | GET | `/api/balance/enemy-scaling` | Tablas de escalado de dificultad: `{tiers, namedOverrides}` |

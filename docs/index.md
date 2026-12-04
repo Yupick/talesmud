@@ -13,15 +13,17 @@ raíz que lo referencian.
 | **diseño → hecho** | El doc de diseño quedó desactualizado: el código **ya** lo implementa (revisar FEATURES.md/PROJECT.md) |
 | **en curso** | El diseño está cerrado y la implementación está llegando al árbol de trabajo, pero todavía no está conectada/cableada |
 
-> Última revisión: 2026-10-26 (Batch 26 — FASE 6.3 corte 2: personalidad Big5/goals/secrets/relations, resumen LLM `npc.memory_summary` + `SummarySource`, config YAML/REST/NPC factory, spawn hereda `llm`, guard anti-fuga y redacción de secretos; Batch 25 — FASE 6.3 corte 1: comando `ask` + memoria NPC `npc_memories`; Batch 24 — FASE 6.5 DM narrator modo A; sincronía de docs raíz con Batches 14–26).
+> Última revisión: 2026-12-03 (P1 — FASE 5.1 runtime de mazmorras: spawn, instancias persistidas, TTL/caps y comandos `dungeon`; Batch 26 — FASE 6.3 corte 2: personalidad Big5/goals/secrets/relations, resumen LLM `npc.memory_summary` + `SummarySource`, config YAML/REST/NPC factory, spawn hereda `llm`, guard anti-fuga y redacción de secretos; Batch 25 — FASE 6.3 corte 1: comando `ask` + memoria NPC `npc_memories`; Batch 24 — FASE 6.5 DM narrator modo A; sincronía de docs raíz con Batches 14–26).
 > Fase 6 sigue **en curso**: cut A + endpoints creator + questgen contextual +
 > **narrador DM (FASE 6.5 modo A) completo** + **diálogo de NPC con LLM en runtime
 > (FASE 6.3 cortes 1+2: comando `ask`, memoria `npc_memories` con resumen LLM y
 > personalidad estructurada) cableado**; pendiente el **modo B del DM**
 > (`DMDecision` + ambush/environmental) y los mecanismos B/C del diálogo
 > (auto-apertura en `talk`, intercepción de texto libre).
-> FASE 5.1 (Dungeon Builder) es **hecho parcial**: API REST `/api/dungeons` +
-> panel cliente (tecla `D`), sin spawn de instancias en juego. QA B14–B24 en
+> FASE 5.1 (Dungeon Builder + runtime) está **hecha**: API REST `/api/dungeons`,
+> panel cliente (tecla `D`), `POST /api/dungeons/:id/spawn`, instancias
+> persistidas en `dungeon_instances` y comandos `dungeon enter|leave|list` con
+> TTL/caps, desalojo y limpieza. QA B14–B24 en
 > [`qa/REGRESSION_REPORT.md`](qa/REGRESSION_REPORT.md) (**§B24 — FASE 6.5 —
 > APROBADO**; el Batch 25 — FASE 6.3 corte 1 — y el Batch 26 — corte 2, con
 > observaciones menores ya cerradas — fueron verificados por QA sin sección
@@ -143,7 +145,7 @@ raíz que lo referencian.
 | 3.2 / 3.4 / 3.7 UX de cliente | — (ver `FEATURES.md`) | hecho |
 | 4 Social (clans, DMs, canales) | [`design/PHASE4_SCHEMA.md`](design/PHASE4_SCHEMA.md) | hecho (clanes/DM/canales); el doc de esquema sigue marcado como diseño |
 | 5 Mazmorras | [`design/PHASE5_DUNGEONS.md`](design/PHASE5_DUNGEONS.md) | hecho |
-| 5.1 Dungeon Builder | — | **hecho parcial**: API REST `/api/dungeons` + panel cliente (tecla `D`, localStorage + sync creator); sin spawn/instancias en juego (ver [`API.md`](API.md) §5) |
+| 5.1 Dungeon Builder + runtime | — | **hecho**: API REST `/api/dungeons` + panel cliente (tecla `D`, localStorage + sync creator) + `POST /api/dungeons/:id/spawn` + comandos `dungeon enter\|leave\|list` sobre `dungeon_instances` con TTL/caps, reconciliación y limpieza (ver [`API.md`](API.md) §5) |
 | 6 LLM | [`design/PHASE6_LLM.md`](design/PHASE6_LLM.md) | **en curso**: cut A + endpoints creator + questgen contextual + **narrador DM FASE 6.5 modo A (Batch 24)** + **diálogo de NPC FASE 6.3 cortes 1+2 — comando `ask` + memoria `npc_memories` + personalidad/resumen LLM (Batches 25–26)**; pendiente modo B del DM y mecanismos B/C del diálogo |
 | 7.1 Carga | — (ver [`qa/REGRESSION_REPORT.md`](qa/REGRESSION_REPORT.md) §B15, §B18, §B19, §B21) | **cerrado — verificado por QA en B21**: pool SQLite 4 + índices (Batch 16), harness `tools/loadtest` con modo `-mint` (Batch 18) y corrida real 100–500 (B19): 100 conexiones sanas, **≥200 → deadlock P0** (§B19.3/§B19.7) **corregido en Batch 20 (Backend)**; re-verificación **§B21**: 200/300/500 × 2 corridas × 80 s, `recv == sent`, **0 `msgErrors`**, sin wedge; leak `writeLoop` (§B21.5) corregido en Batch 22 |
 | 7.2 Seguridad | — (ver [`qa/REGRESSION_REPORT.md`](qa/REGRESSION_REPORT.md) §B16, §B19.4) | auditoría estática PASS; cabeceras globales y timeouts HTTP en el árbol; hallazgo medio: bypass `X-Forwarded-For` de loopback (§B19.4) |

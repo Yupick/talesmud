@@ -7,10 +7,10 @@ de implementación el **2026-10-15**; el bloque `ask` (sección 5) se añadió y
 personalidad Big5, secretos anti-fuga, resumen LLM y config) y volvió a ampliarse el
 **2026-10-30** (Batch 27 — corte 3: opciones LLM accionables sobre la conversación `__llm__`,
 relaciones dinámicas y feedback de relación en el cliente) y se actualizó el **2026-11-01**
-(Batch 29 — auto-saludo con `talk`, continuación por texto libre y opciones `quest:<id>` validadas).
+(Batch 29 — auto-saludo con `talk`, continuación por texto libre y opciones `quest:<id>` validadas) y se añadió la sección `dungeon` con el runtime de mazmorras el **2026-12-03**.
 
 > Implementación: `pkg/mudserver/game/commands/talents.go`, `prestige.go`, `party.go`,
-> `party_loot_ready.go`, `channels.go`, `ask.go` (registro en `commandprocessor.go`),
+> `party_loot_ready.go`, `channels.go`, `ask.go`, `dungeon.go` (registro en `commandprocessor.go`),
 > `llm_dialog.go` (opciones numéricas y texto libre de `__llm__`, Batches 27/29) y `dialog_select.go`
 > (enruta `DialogID == "__llm__"` a ese manejador).
 
@@ -179,7 +179,27 @@ Notas verificadas:
   creados por spawner heredan la config de la plantilla. Diseño y deuda:
   [`docs/design/PHASE6_LLM.md`](../design/PHASE6_LLM.md) §6.3.
 
-## 6. Comandos que **no** existen hoy
+## 6. Mazmorras en juego — `dungeon`
+
+Comando nuevo (FASE 5.1, runtime de instancias), implementado en
+`pkg/mudserver/game/commands/dungeon.go` (registro en `commandprocessor.go`). La
+lógica de instancias vive en `pkg/mudserver/game/dungeon_runtime.go`.
+
+| Comando | Qué hace |
+|---|---|
+| `dungeon enter <definitionID\|instanceID>` | Entra en una instancia. Con un `definitionID` reutiliza una instancia activa no llena de ese diseño o crea una nueva; con un `instanceID` entra en esa instancia |
+| `dungeon leave` · `dungeon exit` | Te saca de la instancia y te devuelve a tu sala de retorno (o al start room si esa sala ya no existe) |
+| `dungeon list` | Lista instancias activas: `id`, `dungeon`, jugadores, sala de entrada y expiración |
+| `dungeon` | Muestra la ayuda del comando |
+
+Notas verificadas:
+
+- No se puede estar en dos instancias a la vez (`you are already in a dungeon instance`); si la instancia está llena responde `dungeon instance is full` y si se alcanzó el máximo global, `dungeon instance limit reached`.
+- Los límites salen de `ServerSettings`: `maxDungeonInstances` y `maxDungeonPlayersPerInstance` (`0` = ilimitado). `dungeonInstanceTTLMinutes` controla la vida de la instancia (`0` = 30 minutos).
+- Al entrar se guarda tu sala actual como sala de retorno. Las celdas `exit` del diseño ofrecen una salida dinámica `out`; al quedar vacía, la instancia se cierra y se limpian sus salas/NPCs. La expiración y la desconexión usan el mismo desalojo seguro.
+- Las instancias se persisten en `dungeon_instances` y se reconcilian al arrancar; `dungeon list` solo muestra las activas. Los creadores pueden crear una instancia desde el panel con `POST /api/dungeons/:id/spawn`.
+
+## 7. Comandos que **no** existen hoy
 
 Verificado con `grep` en `pkg/mudserver/game/commands/` (no documentar hasta que aparezcan):
 

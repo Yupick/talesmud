@@ -108,6 +108,10 @@ func (f *SQLiteFactory) Dungeons() DungeonsRepository {
 	return NewSQLiteDungeonsRepository(f.client)
 }
 
+func (f *SQLiteFactory) DungeonInstances() DungeonInstancesRepository {
+	return NewSQLiteDungeonInstancesRepository(f.client)
+}
+
 func (f *SQLiteFactory) Close() error {
 	return f.client.Close()
 }

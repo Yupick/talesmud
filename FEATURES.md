@@ -2,7 +2,7 @@
 
 **Purpose**: This document catalogs ALL core systems, data structures, features, and APIs available in TalesMUD. It is designed to provide complete context for AI agents reworking game content to leverage the latest capabilities.
 
-**Last Updated**: 2026-11-01 (Batch 29 — FASE 6.3 mecanismos B/C, opciones `quest:<id>` validadas, contrato de texto libre y prompt `npc.dialogue` v1.0.3; Batch 28 — conexión de `relationDelta` a mensajes; Batch 27 — opciones LLM accionables, relaciones dinámicas y feedback; Batch 26 — personalidad/memoria/config; Batch 25 — `ask` + `npc_memories`; Batch 24 — DM narrator modo A; batches anteriores 15–23) · P3.1 — heartbeat RFC6455 del transporte WS (ping 54 s / read deadline 90 s)
+**Last Updated**: 2026-12-03 (P1 — FASE 5.1 runtime de mazmorras: `POST /api/dungeons/:id/spawn`, `dungeon enter|leave|list`, `dungeon_instances` con TTL/caps y limpieza; Batch 29 — FASE 6.3 mecanismos B/C, opciones `quest:<id>` validadas, contrato de texto libre y prompt `npc.dialogue` v1.0.3; Batch 28 — conexión de `relationDelta` a mensajes; Batch 27 — opciones LLM accionables, relaciones dinámicas y feedback; Batch 26 — personalidad/memoria/config; Batch 25 — `ask` + `npc_memories`; Batch 24 — DM narrator modo A; batches anteriores 15–23) · P3.1 — heartbeat RFC6455 del transporte WS (ping 54 s / read deadline 90 s)
 
 **Upstream sync**: 2026-11-11 — integrado `v0.5.6` (base documental `2026-10-11`); se conservan ambas líneas de desarrollo.
 
@@ -1972,7 +1972,7 @@ local count = tales.dialogs.getVisitCount(conversationID, nodeID)
 
 ## Dungeon Builder (Phase 5.1)
 
-Authoring tool for dungeon layouts: a full-screen panel in the play client that stores designs locally and, with a creator session, mirrors them to the REST API. **Persistence only — designs are not instantiated in the game yet.**
+Authoring tool for dungeon layouts: a full-screen panel in the play client that stores designs locally and, with a creator session, mirrors them to the REST API. Creators can compile a saved design into a live instance; players enter, leave and list instances with the `dungeon` command. **Runtime implemented (FASE 5.1).**
 
 ### Client
 
@@ -1983,12 +1983,13 @@ Authoring tool for dungeon layouts: a full-screen panel in the play client that 
 ### Server (`/api/dungeons`)
 
 - **Data path:** table `dungeons` (migration `migratePhase5Dungeons`, `(id, data)` JSON + `idx_dungeons_name`/`idx_dungeons_author`) → `pkg/entities/dungeons/` → `pkg/repository/dungeons_sqlite.go` (`Factory.Dungeons()`) → `DungeonsService` (`pkg/service/dungeons.go`, exposed on the `Facade`) → `pkg/server/handler/dungeons.go`.
+- **Instance data path:** table `dungeon_instances` (migration `migratePhase5DungeonInstances`, `(id, data)` JSON + indexes on `dungeonId`/`status`/`expiresAt`) → `pkg/entities/dungeons/instance.go` → `pkg/repository/dungeon_instances_sqlite.go` (`Factory.DungeonInstances()`) → `DungeonInstancesService` → `pkg/mudserver/game/dungeon_runtime.go`.
 - **Routes:** authenticated reads `GET /api/dungeons?name=&author=&limit=` (summary DTO without `definition`) and `GET /api/dungeons/:id` (detail with `definition`); creator-gated writes `POST /api/dungeons` (201), `PUT /api/dungeons/:id` (200/404), `DELETE /api/dungeons/:id` (204/404); 400 on validation errors, 403 without the role.
+- **Spawn route:** creator-gated `POST /api/dungeons/:id/spawn` compiles the stored `definition` into rooms, entry/exit cells and encounter spawns, persists a `dungeon_instances` row and returns `{instanceId, entryRoomId, roomIds, expiresAt}` (201). `400` for an uncompilable definition, `404` for a missing design, `409` when `maxDungeonInstances` is reached and `503` when the live game runtime is unavailable. It does not move the creator.
 - **Validation:** `name` and grid required, `definition` must be valid JSON (opaque blob, round-tripped as authored); `CreatedAt` is preserved on update.
-- **Tests:** `pkg/server/handler/dungeons_test.go`, `pkg/server/dungeons_http_test.go` (role gate + full HTTP round trip).
+- **Runtime:** `dungeon enter <definitionID|instanceID>` reuses an active non-full instance or creates one, `dungeon leave` (alias `exit`) moves the character to their return room (falling back to the start room) and `dungeon list` shows active instances. `exit` cells expose a dynamic `out` exit. `maxDungeonPlayersPerInstance` gates joins; `dungeonInstanceTTLMinutes` drives expiry (`0` = 30). Instance state includes the room snapshot, occupants, return rooms and encounter plan; expired/closed instances are evicted and cleaned, and startup reconciliation prunes stale occupants or invalid return rooms.
+- **Tests:** `pkg/server/handler/dungeons_test.go`, `pkg/server/dungeons_http_test.go` (role gate + full HTTP round trip), `pkg/instances/dungeon_test.go`, `pkg/repository/dungeon_instances_sqlite_test.go`, `pkg/service/server_settings_test.go`, `pkg/mudserver/game/dungeon_runtime_test.go`, `dungeon_reconcile_test.go`, `dungeon_command_test.go`, `pkg/server/dungeon_spawn_http_test.go`.
 - **Contract:** [`docs/API.md`](docs/API.md) §5.
-
-**Not implemented yet:** no compile/run endpoint and no spawn/instancing of a saved design inside the game world (Batch 19 pendiente).
 
 ---
 

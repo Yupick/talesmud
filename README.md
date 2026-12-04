@@ -61,7 +61,7 @@ See the framework at **[talesmud.io](https://talesmud.io)**. A playable world is
 
 ### Fork additions (`mi-mud`, Batches 14–26)
 
-- **Dungeon Builder (FASE 5.1)** — panel cliente (tecla `D`) + API `/api/dungeons`; diseños persistidos, sin spawn todavía.
+- **Dungeon Builder + runtime (FASE 5.1)** — panel cliente (tecla `D`) + API `/api/dungeons`; `POST /api/dungeons/:id/spawn` instancia diseños en juego y los comandos `dungeon enter|leave|list` gestionan las instancias persistidas (`dungeon_instances`, TTL/caps, desalojo y limpieza).
 - **Contextual quests** — comando `offer <npc>` genera quests con LLM (o fallback determinista) y se aceptan con `offer accept`.
 - **NPC free-form dialogue (FASE 6.3, cortes 1+2)** — comando `ask <npc> [pregunta]`: los NPCs con `llm.enabled` responden en persona vía el LLM con memoria persistente por personaje (`npc_memories`, clave `<npcTemplateID>::<characterID>` — resumen determinista + resumen LLM asíncrono con procedencia `summarySource`) y su personalidad estructurada (rasgos Big5, objetivos, secretos y relaciones, p. ej. `player(mentor,0.70)`) inyectada al prompt; la plantilla ordena no revelar secretos literalmente y un guard descarta/reintenta respuestas, opciones o notas de memoria que los reproducen (los secretos además se redactan de las lecturas de plantillas para usuarios que no son creators). Config del `llm` por YAML del content pack, plantilla de NPC REST (creator) o el panel del NPC factory; los spawners heredan la config de la plantilla. Sin el opt-in (o sin proveedor) **degrada al diálogo autoral de `talk`** con un aviso. Guardrails: cooldown por personaje+NPC (3 s por defecto), 2 generaciones concurrentes, timeout 20 s, trabajo LLM fuera del bucle de juego, filtro de contenido, rechazo de secretos literales y línea neutra de fallback. **Nunca muta estado** (solo mensaje + memoria); `talk` sigue siendo el flujo principal con quests.
 - **DM narrator (FASE 6.5, modo A)** — narrador reactivo en prosa cableado al bucle de juego vía un bus de eventos tipado (`dm_narrator.go` + `def.DMEvent`): comenta `combatStart`/`combatEnd`/`questCompleted`/`levelUp`/`roomEnter` con mensajes `Username: "DM"` a la sala o en privado; **nunca muta estado**. Guardrails: cooldown por sala/usuario (`LLM_DM_COOLDOWN_SECONDS`, 45 s), timeout con 1 intento (`LLM_DM_TIMEOUT_SECONDS`, 8 s), presupuesto global (`LLM_DM_MAX_PER_MIN`, 10/min), kill switch `LLM_DM_ENABLED` y fallback = silencio. Pendiente el modo B (`DMDecision`).
@@ -131,7 +131,7 @@ See the framework at **[talesmud.io](https://talesmud.io)**. A playable world is
 - **Visual Map Editor** — Grid-based world map with room coordinates
 - **Dialog Tree Builder** — Create branching NPC conversations with conditional logic
 - **Lua Script IDE** — Syntax highlighting, test runner, and sandboxed execution
-- **Dungeon Builder** — Grid-based dungeon designer (tecla `D`) exported as opaque JSON to `/api/dungeons`
+- **Dungeon Builder + runtime** — Grid-based dungeon designer (tecla `D`) exported as opaque JSON to `/api/dungeons`; creator spawn into live instances (`POST /api/dungeons/:id/spawn`) and in-game `dungeon enter|leave|list`
 - **NPC Factory** — Level-scaled NPC/mob blueprints (tecla `N`)
 - **Live Preview** — Test changes instantly without server restarts
 - **YAML Import/Export** — Version control friendly data formats
@@ -477,7 +477,7 @@ TalesMUD is under active development. Upcoming features include:
 - [x] **Load re-verification of the P0 fix (200/300/500 workers)** — **QA B21: closed**, 6/6 runs × 80 s, `recv == sent`, 0 `msgErrors`, no wedge
 - [x] **Fix `writeLoop` goroutine leak found by QA (§B21.5)** (Batch 22: idempotent transport close on disconnect + `transport_leak_test.go`)
 - [x] **Synchronise `user.LastSeen` / `user.IsOnline` / `user.LastCharacter` (presence race on the shared `*entities.User`)** — **Batch 23 Backend: closed**, per-user presence lock (`pkg/mudserver/game/presence.go`, `ApplyPresence`/`PresenceOf`) + detached `User.Snapshot()` persist + regression test `pkg/mudserver/presence_race_test.go` (0 `DATA RACE` with `-race`; QA-verified in §B23)
-- [ ] Dungeon instances in play (FASE 5.1 builder + `/api/dungeons` landed; spawn pendiente)
+- [x] Dungeon instances in play (FASE 5.1: builder + `/api/dungeons` + `POST /api/dungeons/:id/spawn`; persisted `dungeon_instances`, TTL/caps, reconcile and cleanup)
 - [x] **NPC runtime dialogue with LLM (Fase 6.3, cortes 1+2 — Batches 25–26)** — `ask <npc> [question]` answered by the LLM for `llm.enabled` NPCs, with persistent per-character memory (`npc_memories`, deterministic + async LLM summaries via `summarySource`) and structured personality (Big5/goals/secrets/relations, literal secret leaks rejected and secrets redacted from template reads for non-creators); degrades to the authored `talk` dialog otherwise
 - [x] **FASE 6.3 mechanisms B/C + error fallback** (B29: auto-open on `talk`, free-text continuation, `quest:<id>`; B31: `FallbackDialogID`/authored dialog on LLM error and no `npc.dialogue` cache). Remaining: short-term memory ring and full combat guardrails
 - [x] Wire the `npc_templates` table (B30/B31: service + REST + live spawn from templates)

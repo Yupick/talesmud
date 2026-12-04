@@ -203,6 +203,31 @@ func (c *Client) runMigrations() error {
 	if err := c.migrateBatch20NPCTemplates(); err != nil {
 		return fmt.Errorf("batch20 npc templates migration failed: %w", err)
 	}
+	// FASE 5.1 runtime: instancias jugables de mazmorra
+	if err := c.migratePhase5DungeonInstances(); err != nil {
+		return fmt.Errorf("phase5 dungeon instances migration failed: %w", err)
+	}
+	return nil
+}
+
+// migratePhase5DungeonInstances creates the runtime dungeon instance table and
+// its lookup indexes. It follows the repo-wide (id, data) JSON pattern; the
+// whole DungeonInstance (including the room snapshot) lives in data.
+//
+// All statements are idempotent (IF NOT EXISTS) and additive.
+func (c *Client) migratePhase5DungeonInstances() error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS dungeon_instances (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
+		`CREATE INDEX IF NOT EXISTS idx_dungeon_instances_dungeon ON dungeon_instances(json_extract(data, '$.dungeonId'));`,
+		`CREATE INDEX IF NOT EXISTS idx_dungeon_instances_status ON dungeon_instances(json_extract(data, '$.status'));`,
+		`CREATE INDEX IF NOT EXISTS idx_dungeon_instances_expires ON dungeon_instances(json_extract(data, '$.expiresAt'));`,
+	}
+
+	for _, stmt := range stmts {
+		if _, err := c.db.Exec(stmt); err != nil {
+			return fmt.Errorf("phase5 dungeon instances migration failed: %w", err)
+		}
+	}
 	return nil
 }
 
