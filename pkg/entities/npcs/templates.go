@@ -14,7 +14,8 @@ import (
 //
 // Loot, Behavior and Scaling are stored as raw JSON (json.RawMessage) so the
 // exact frontend payload round-trips byte-for-byte, mirroring the dungeons
-// repository pattern (pkg/entities/dungeons/dungeon.go).
+// repository pattern (pkg/entities/dungeons/dungeon.go). The runtime parses
+// Behavior into the typed npc.Behavior when spawning; Loot/Scaling stay opaque.
 type NPCTemplate struct {
 	*entities.Entity `json:",inline"`
 

@@ -142,6 +142,9 @@ func (srv *npcsService) SpawnFromTemplate(templateID, roomID string) (*npc.NPC, 
 		IsDead: false,
 		State:  initialNPCState(template.State),
 
+		// Copy the runtime behavior so instances cannot mutate the template.
+		Behavior: template.Behavior.Clone(),
+
 		// Dialog references
 		DialogID:          template.DialogID,
 		IdleDialogID:      template.IdleDialogID,

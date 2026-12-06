@@ -210,6 +210,9 @@ func (e *Engine) CreateCombatantFromNPC(n *npc.NPC) combat.CombatantRef {
 	if len(phases) > 0 {
 		ref.BossPhase, ref.BossPhaseLabel, ref.BossPhaseCount = 1, phases[0].Label, len(phases)
 	}
+	if n.Behavior != nil {
+		ref.EquippedSkills = n.Behavior.AbilityIDs()
+	}
 	return ref
 }
 

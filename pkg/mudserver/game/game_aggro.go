@@ -675,7 +675,7 @@ func (c *CombatController) BeginEngagement(roomID string, player *characters.Cha
 		npcManager.UpdateInstance(enemy.Entity.ID, func(n *npc.NPC) {
 			n.InCombat = true
 			n.CombatInstanceID = instance.ID
-			n.State = "combat"
+			applyNPCStateEvent(n, npc.BehaviorEventAggro, npc.StateCombat)
 		})
 	}
 	names := make([]string, 0, len(enemies))

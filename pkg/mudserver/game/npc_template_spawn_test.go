@@ -193,3 +193,49 @@ func TestSpawnNPCTemplateValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestSpawnNPCTemplateCopiesBehavior(t *testing.T) {
+	g, facade := newNPCTestGame(t)
+	storeTestRoom(t, facade, "room-crypt", rooms.Exits{})
+
+	tpl := testNPCTemplate()
+	tpl.AggroRadius = 1
+	tpl.Behavior = []byte(`{
+		"stateMachine": [
+			{"from": "idle", "event": "aggro", "to": "combat"},
+			{"from": "combat", "event": "target_lost", "to": "idle"}
+		],
+		"aggro": {"radius": 3, "conditions": ["night"]},
+		"abilities": [{"id": "bite", "cooldown": 2, "range": 1}]
+	}`)
+
+	instanceID, _, _, err := g.SpawnNPCTemplate(tpl)
+	if err != nil {
+		t.Fatalf("spawn template: %v", err)
+	}
+	runtimeTemplate, err := facade.NPCsService().FindByID(tpl.ID)
+	if err != nil {
+		t.Fatalf("find runtime template: %v", err)
+	}
+	if runtimeTemplate.Behavior == nil {
+		t.Fatal("runtime template behavior not parsed")
+	}
+	if next, ok := runtimeTemplate.Behavior.NextState("idle", "aggro"); !ok || next != "combat" {
+		t.Fatalf("runtime behavior transition = %q,%v", next, ok)
+	}
+	if got := runtimeTemplate.EnemyTrait.AggroRadius; got != 3 {
+		t.Fatalf("behavior aggro radius = %d, want 3", got)
+	}
+	if got := runtimeTemplate.Behavior.AbilityIDs(); len(got) != 1 || got[0] != "bite" {
+		t.Fatalf("runtime abilities = %v", got)
+	}
+
+	instance := g.NPCManager.GetInstance(instanceID)
+	if instance == nil || instance.Behavior == nil {
+		t.Fatalf("spawned instance missing behavior: %+v", instance)
+	}
+	instance.Behavior.StateMachine[0].To = "fleeing"
+	if runtimeTemplate.Behavior.StateMachine[0].To == "fleeing" {
+		t.Fatal("spawned instance shares behavior with runtime template")
+	}
+}

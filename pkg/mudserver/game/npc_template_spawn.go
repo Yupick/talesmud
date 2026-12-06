@@ -103,6 +103,16 @@ func applyNPCTemplateStats(dst *npc.NPC, tpl *npc.NPCTemplate, roomID string) {
 	dst.SpawnRoomID = roomID
 	dst.RespawnTime = time.Duration(tpl.RespawnSeconds) * time.Second
 	dst.EnemyTrait = npcTemplateEnemyTrait(tpl)
+
+	behavior, err := npc.ParseBehavior(tpl.Behavior)
+	if err != nil {
+		// Saving the blueprint already validated JSON. A valid-but-wrong shape
+		// must not prevent the runtime NPC from spawning.
+		log.WithError(err).WithField("template", tpl.ID).Warn("ignoring malformed NPC behavior")
+		behavior = nil
+	}
+	dst.Behavior = behavior
+	dst.EnemyTrait.AggroRadius = behavior.EffectiveAggroRadius(dst.EnemyTrait.AggroRadius)
 }
 
 func npcTemplateEnemyTrait(tpl *npc.NPCTemplate) *npc.EnemyTrait {

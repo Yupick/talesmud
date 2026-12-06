@@ -58,6 +58,9 @@ type NPC struct {
 	DeathTime time.Time `bson:"deathTime,omitempty" json:"deathTime,omitempty"`
 	// State is the FSM state: "idle", "combat", "patrol", "dead", "fleeing"
 	State string `bson:"state" json:"state"`
+	// Behavior is the typed state machine/aggro/abilities copied from an
+	// authored NPCTemplate. Nil keeps the legacy hard-coded transitions.
+	Behavior *Behavior `bson:"behavior,omitempty" json:"behavior,omitempty"`
 
 	// Combat state
 	InCombat         bool   `bson:"inCombat" json:"inCombat"`
