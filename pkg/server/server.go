@@ -394,8 +394,10 @@ func (app *app) setupRoutes() {
 		Pipeline:      llmRT.pipeline,
 		Registry:      llmRT.registry,
 		QuestGen:      llmRT.questgen,
+		NPCGen:        llmRT.npcgen,
 		RoomsService:  app.Facade.RoomsService(),
 		QuestsService: app.Facade.QuestsService(),
+		NPCService:    app.Facade.NPCTemplatesService(),
 	}
 
 	backgroundsPath := strings.TrimSpace(os.Getenv("BACKGROUNDS_PATH"))
@@ -711,6 +713,7 @@ func (app *app) setupRoutes() {
 			// dry run unless the request sets commit=true.
 			creator.POST("creator/llm/quests/generate", llmHandler.GenerateQuests)
 			creator.POST("creator/llm/quests/contextual", llmHandler.GenerateContextualQuest)
+			creator.POST("creator/llm/npcs/generate", llmHandler.GenerateNPC)
 			creator.POST("creator/llm/rooms/:id/description", llmHandler.GenerateRoomDescription)
 			creator.GET("creator/llm/prompts", llmHandler.ListPrompts)
 			creator.POST("creator/llm/prompts", llmHandler.SavePrompt)

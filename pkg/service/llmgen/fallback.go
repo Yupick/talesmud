@@ -88,6 +88,17 @@ func builtinFallback(req Request, rendered llmprompt.Rendered) (Response, error)
 			JSON:   payload,
 			Source: SourceDeterministic,
 		}, nil
+	case TaskNPCGenerate:
+		payload, err := json.Marshal(deterministicNPCBlueprint(req.Vars))
+		if err != nil {
+			return Response{}, err
+		}
+		return Response{
+			Task:   req.Task,
+			Text:   string(payload),
+			JSON:   payload,
+			Source: SourceDeterministic,
+		}, nil
 	default:
 		return Response{}, fmt.Errorf("llmgen: no deterministic fallback for task %q", req.Task)
 	}

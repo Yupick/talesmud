@@ -28,6 +28,7 @@ type llmRuntime struct {
 	registry llmprompt.Registry
 	pipeline *llmgen.Pipeline
 	questgen *llmgen.QuestGenerator
+	npcgen   *llmgen.NPCGenerator
 }
 
 // buildLLMRuntime loads the prompt registry, builds the generation pipeline
@@ -42,6 +43,7 @@ func buildLLMRuntime(facade service.Facade) llmRuntime {
 	}
 	rt.registry = reg
 	rt.pipeline = llmgen.New(llm.NewFromEnv(), reg, llmgen.ConfigFromEnv())
+	rt.npcgen = llmgen.NewNPCGenerator(rt.pipeline)
 	if facade != nil {
 		rt.questgen = llmgen.NewQuestGenerator(rt.pipeline, questCatalogFunc(facade), questValidator(facade.QuestsService()))
 	}

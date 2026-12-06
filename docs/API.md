@@ -318,6 +318,7 @@ array; GET `:id` → entidad (404 si falta); POST → entidad creada; PUT `:id` 
 |--------|------|------|---------------------|
 | POST | `/api/creator/llm/quests/generate` | `{area?, level?, sourceNpcId?, theme?, commit?}` | `{quests[], issues[], dryRun, source, attempts, cached}`; dry-run por defecto (`commit:true` persiste); 503 sin questgen, 502 provider, 400 con `commit` si falla |
 | POST | `/api/creator/llm/quests/contextual` | `{playerLevel, zoneId, theme?}` | `{quest, issues[], source, attempts, cached}`; 503 sin questgen/LLM unavailable, 400 `ErrGeneration` |
+| POST | `/api/creator/llm/npcs/generate` | `{name?, role?, level, theme?, zoneId?, questGiver?, commit?}` | `{id?, npc, issues[], dryRun, source, attempts, cached}`; dry-run por defecto (`commit:true` persiste en `npc-templates` y queda auditado); 400 validación, 503 storage/LLM, 502 provider |
 | POST | `/api/creator/llm/rooms/:id/description` | `{theme?}` opcional | `{roomId, description, current, source, cached}`; preview **no persiste**; 404 sala |
 | GET | `/api/creator/llm/prompts` | — | `{prompts[]}` (id, version, task, variables, system, user, hash…) |
 | POST | `/api/creator/llm/prompts` | template YAML/JSON | Guarda override; 400 si `LLM_PROMPT_DIR` no está configurado |
