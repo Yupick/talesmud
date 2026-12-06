@@ -369,7 +369,7 @@ func (c *CombatController) SummonCombatAllies(summonerNPCID, templateID string, 
 		c.game.NPCManager.UpdateInstance(inst.Entity.ID, func(n *npc.NPC) {
 			n.InCombat = true
 			n.CombatInstanceID = instance.ID
-			n.State = "combat"
+			applyNPCStateEvent(n, npc.BehaviorEventAggro, npc.StateCombat)
 		})
 		ref := c.engine.CreateCombatantFromNPC(inst)
 		ref.Summoned = true

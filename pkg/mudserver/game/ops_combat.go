@@ -38,11 +38,11 @@ func (c *CombatController) AbortCombat(instance *combat.CombatInstance) error {
 				if alive {
 					n.CurrentHitPoints = hp
 					n.IsDead = false
-					n.State = "idle"
+					applyNPCStateEvent(n, npc.BehaviorEventTargetLost, npc.StateIdle)
 				} else {
 					n.CurrentHitPoints = 0
 					n.IsDead = true
-					n.State = "dead"
+					n.State = npc.StateDead
 				}
 			})
 		}

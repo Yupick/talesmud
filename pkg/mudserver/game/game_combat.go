@@ -13,6 +13,7 @@ import (
 	"github.com/talesmud/talesmud/pkg/entities/combat"
 	"github.com/talesmud/talesmud/pkg/entities/items"
 	npc "github.com/talesmud/talesmud/pkg/entities/npcs"
+	"github.com/talesmud/talesmud/pkg/entities/skills"
 	"github.com/talesmud/talesmud/pkg/mudserver/game/balance"
 	combatpkg "github.com/talesmud/talesmud/pkg/mudserver/game/combat"
 	"github.com/talesmud/talesmud/pkg/mudserver/game/def"
@@ -439,6 +440,28 @@ func (c *CombatController) EndCombatForPlayer(characterID string) {
 	c.cleanupCombatInstance(instance, combat.CombatStateFled)
 }
 
+// tryNPCSkill casts the first ready behavior ability. The caller still runs
+// the legacy AI when the ability is unknown, on cooldown, or cannot resolve.
+func (c *CombatController) tryNPCSkill(instance *combat.CombatInstance, current *combat.CombatantRef, npcEntity *npc.NPC) (combatpkg.SkillResult, string, string, bool) {
+	if c == nil || c.engine == nil || instance == nil || current == nil || npcEntity == nil {
+		return combatpkg.SkillResult{}, "", "", false
+	}
+	skillID, targetID, ok := c.engine.ChooseNPCSkill(instance, current, npcEntity)
+	if !ok {
+		return combatpkg.SkillResult{}, "", "", false
+	}
+	result := c.engine.ProcessSkill(instance, current.ID, skillID, targetID)
+	if !result.Success {
+		return result, skillID, targetID, false
+	}
+	cooldown := 0
+	if ability, ok := npcEntity.Behavior.AbilityByID(skillID); ok {
+		cooldown = ability.Cooldown
+	}
+	c.engine.ApplyNPCSkillCooldown(instance, current.ID, skillID, cooldown)
+	return result, skillID, targetID, true
+}
+
 // processNPCTurns handles NPC turns in combat until it's a player's turn
 func (c *CombatController) processNPCTurns(instance *combat.CombatInstance) {
 	maxNPCTurns := 10 // Safety limit to prevent infinite loops
@@ -457,45 +480,56 @@ func (c *CombatController) processNPCTurns(instance *combat.CombatInstance) {
 		// It's an NPC's turn
 		npcEntity := c.game.NPCManager.GetInstance(current.ID)
 
-		// Determine action
-		action, targetID := c.engine.GetNPCAIAction(instance, current, npcEntity)
+		if skillResult, _, _, ok := c.tryNPCSkill(instance, current, npcEntity); ok {
+			if prose := strings.Join(skillResult.Messages, "\n"); prose != "" {
+				c.notifyPlayersInCombat(instance, prose)
+			}
+			for _, diedID := range skillResult.TargetsDied {
+				if target := instance.GetCombatantByID(diedID); target != nil && target.Type == combat.CombatantTypePlayer {
+					c.syncPlayerHP(diedID, 0)
+				}
+			}
+		} else {
+			// Determine action
+			action, targetID := c.engine.GetNPCAIAction(instance, current, npcEntity)
 
-		var actionMsg string
-		switch action {
-		case combat.CombatActionAttack:
-			if targetID != "" {
-				if held, holdMsg := c.holdNPCAttack(instance, current.ID); held {
-					actionMsg = holdMsg
-					c.notifyPlayersInCombat(instance, actionMsg)
-				} else {
-					result := c.engine.ProcessAttack(instance, current.ID, targetID)
-					actionMsg = result.Message
+			var actionMsg string
+			switch action {
+			case combat.CombatActionAttack:
+				if targetID != "" {
+					if held, holdMsg := c.holdNPCAttack(instance, current.ID); held {
+						actionMsg = holdMsg
+						c.notifyPlayersInCombat(instance, actionMsg)
+					} else {
+						result := c.engine.ProcessAttack(instance, current.ID, targetID)
+						actionMsg = result.Message
 
-					// Send message to players in combat
-					c.notifyPlayersInCombat(instance, actionMsg)
+						// Send message to players in combat
+						c.notifyPlayersInCombat(instance, actionMsg)
 
-					// If a player died, sync their HP
-					if result.TargetDied {
-						target := instance.GetCombatantByID(targetID)
-						if target != nil && target.Type == combat.CombatantTypePlayer {
-							c.syncPlayerHP(targetID, 0)
+						// If a player died, sync their HP
+						if result.TargetDied {
+							target := instance.GetCombatantByID(targetID)
+							if target != nil && target.Type == combat.CombatantTypePlayer {
+								c.syncPlayerHP(targetID, 0)
+							}
 						}
 					}
 				}
-			}
 
-		case combat.CombatActionDefend:
-			result := c.engine.ProcessDefend(instance, current.ID)
-			actionMsg = result.Message
-			c.notifyPlayersInCombat(instance, actionMsg)
+			case combat.CombatActionDefend:
+				result := c.engine.ProcessDefend(instance, current.ID)
+				actionMsg = result.Message
+				c.notifyPlayersInCombat(instance, actionMsg)
 
-		case combat.CombatActionFlee:
-			if ref := instance.GetCombatantByID(current.ID); ref != nil {
-				c.runEnemyHook(instance, ref, "onFlee")
+			case combat.CombatActionFlee:
+				if ref := instance.GetCombatantByID(current.ID); ref != nil {
+					c.runEnemyHook(instance, ref, "onFlee")
+				}
+				result := c.engine.ProcessFlee(instance, current.ID)
+				actionMsg = result.Message
+				c.notifyPlayersInCombat(instance, actionMsg)
 			}
-			result := c.engine.ProcessFlee(instance, current.ID)
-			actionMsg = result.Message
-			c.notifyPlayersInCombat(instance, actionMsg)
 		}
 
 		c.flushEnemyLowHealthHooks(instance)
@@ -995,6 +1029,43 @@ func (c *CombatController) finishTurnBeat(instance *combat.CombatInstance) {
 // resolveNPCTurn executes one NPC action and emits structured combatAction events.
 func (c *CombatController) resolveNPCTurn(instance *combat.CombatInstance, current *combat.CombatantRef) {
 	npcEntity := c.game.NPCManager.GetInstance(current.ID)
+
+	if skillResult, skillID, targetID, ok := c.tryNPCSkill(instance, current, npcEntity); ok {
+		remaining, maxHP := int32(0), int32(0)
+		if targetID != "" {
+			if target := instance.GetCombatantByID(targetID); target != nil {
+				remaining, maxHP = target.CurrentHP, target.MaxHP
+			}
+		}
+		abilityName := skillID
+		if skill := skills.SkillByID(skillID); skill != nil {
+			abilityName = skill.Name
+		}
+		fx := "cast"
+		if len(skillResult.TargetsDied) > 0 {
+			fx = "death"
+		}
+		c.notifyCombatAction(instance, messages.CombatActionMessage{
+			ActorID:     current.ID,
+			ActorName:   current.Name,
+			TargetID:    targetID,
+			Action:      string(combat.CombatActionSkill),
+			Ability:     abilityName,
+			Result:      "cast",
+			Damage:      skillResult.TotalDamage,
+			Heal:        skillResult.TotalHeal,
+			RemainingHP: remaining,
+			MaxHP:       maxHP,
+			FxID:        fx,
+		}, strings.Join(skillResult.Messages, "\n"))
+		for _, diedID := range skillResult.TargetsDied {
+			if target := instance.GetCombatantByID(diedID); target != nil && target.Type == combat.CombatantTypePlayer {
+				c.syncPlayerHP(diedID, 0)
+			}
+		}
+		return
+	}
+
 	action, targetID := c.engine.GetNPCAIAction(instance, current, npcEntity)
 
 	switch action {
@@ -1105,11 +1176,11 @@ func (c *CombatController) cleanupCombatInstance(instance *combat.CombatInstance
 			n.CombatInstanceID = ""
 			n.CurrentHitPoints = enemy.CurrentHP
 			if enemy.IsAlive {
-				n.State = "idle"
+				applyNPCStateEvent(n, npc.BehaviorEventTargetLost, npc.StateIdle)
 				resetNPCAfterDisengage(n)
 			} else {
 				n.IsDead = true
-				n.State = "dead"
+				n.State = npc.StateDead
 				n.DeathTime = time.Now()
 			}
 		})

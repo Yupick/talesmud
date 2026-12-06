@@ -276,6 +276,8 @@ array; GET `:id` → entidad (404 si falta); POST → entidad creada; PUT `:id` 
 | POST/PUT/DELETE | `/api/npc-templates` · `/api/npc-templates/:id` | CRUD creator; con `spawnRoomId` + `spawnCount` hace spawn best-effort y devuelve `spawn{instanceId,name,roomId}` |
 | POST | `/api/npc-templates/:id/spawn` | Fuerza una instancia del blueprint en su `spawnRoomId` (creator); 400 si falta sala/config, 503 si el juego vivo no está disponible |
 | GET/POST/PUT/DELETE | `/api/spawners` · `/api/spawners/:id` | Spawners de NPC |
+
+`NPCTemplate.behavior` es el JSON de `npcBehavior.js`: `stateMachine[]` con `from`/`event`/`to`, `aggro{radius,conditions}` y `abilities[{id,cooldown,range}]`. Al spawnear, el servidor lo normaliza y copia al NPC runtime. El combate dispara `aggro` al entrar y `target_lost` al salir; cada `abilities[].id` debe coincidir con un skill existente (los ids de class-kit se ignoran) y `cooldown` se cuenta en rondas (0 usa el del skill). `aggro.radius` queda como metadato por ahora: el avistamiento real sigue siendo de la misma sala. Payloads legacy `[]`/`null` se tratan como ausencia de behavior.
 | GET/POST/PUT/DELETE | `/api/dialogs` · `/api/dialogs/:id` | Árboles de diálogo |
 | GET/POST/PUT/DELETE | `/api/loottables` · `/api/loottables/:id` | Tablas de botín |
 | POST | `/api/loottables/:id/roll` | Roll real (escribe loot): query `playerLevel`, `baseGold` |
