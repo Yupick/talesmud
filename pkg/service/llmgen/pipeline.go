@@ -25,6 +25,7 @@ const (
 	TaskCharacterName        Task = "character.name"
 	TaskCharacterDescription Task = "character.description"
 	TaskQuestGenerate        Task = "quest.generate"
+	TaskNPCGenerate          Task = "npc.generate"
 	TaskNPCDialogue          Task = "npc.dialogue"
 	TaskNPCMemorySummary     Task = "npc.memory_summary"
 	TaskRoomDescription      Task = "room.description"

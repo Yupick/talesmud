@@ -812,7 +812,7 @@ The acting character is passed in the request (query string for `GET`, JSON body
 - `POST/PUT/DELETE /api/skills` - Skill management (`/api/spells` is an alias for the same CRUD)
 - `GET /api/classes/:id`, `POST/PUT/DELETE /api/classes`, `POST /api/classes/:id/duplicate` - Class-kit YAML management; `GET /api/classes` returns the full balance DTO for creators and the public catalog otherwise
 - `POST/PUT/DELETE /api/dungeons` - Dungeon designs (`docs/API.md` §5; 201/200/204)
-- `POST /api/creator/llm/quests/generate`, `POST /api/creator/llm/quests/contextual`, `POST /api/creator/llm/rooms/:id/description`, `GET/POST /api/creator/llm/prompts` - LLM authoring (`docs/API.md` §6)
+- `POST /api/creator/llm/quests/generate`, `POST /api/creator/llm/quests/contextual`, `POST /api/creator/llm/npcs/generate`, `POST /api/creator/llm/rooms/:id/description`, `GET/POST /api/creator/llm/prompts` - LLM authoring (`docs/API.md` §6)
 - `GET /api/world/validation` - World Health diagnostics
 - `GET /api/diagnostics/world` - World health diagnostics across rooms, NPCs, dialogs, quests, loot, items, and scripts
 - `GET /api/world/reachability?from=` - World-map reachability from the start room, or from `from` when that room exists. Same walk as content health. Unknown `from` is 404.

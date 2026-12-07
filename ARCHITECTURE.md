@@ -144,7 +144,7 @@ Use `SQLITE_PATH` to specify the database file path (defaults to `talesmud.db`).
     ├── clans/             # Clan create/mine/invite/kick/rank/bank/disband (owner; leader/officer rules)
     ├── dm/                # Private messaging channels and messages (owner; channel participants)
     ├── dungeons/          # Dungeon designs (FASE 5.1): GET for any session, POST/PUT/DELETE creator-gated
-    ├── creator/llm/       # Creator LLM authoring: quests generate/contextual, room description, prompts
+    ├── creator/llm/       # Creator LLM authoring: quests/npcs generate, room description, prompts
     ├── audit/             # Creator: recent content edits (+ POST /api/audit/:id/undo for admin)
     ├── characters/:id/map # Per-character discovered-world atlas (owner/admin)
     ├── portraits/:filename # Public NPC/enemy/player portrait images (no auth, guest-ok)

@@ -130,7 +130,8 @@ Cliente único `pkg/service/llm` con proveedor elegido por entorno:
 * Sin proveedor, `POST /api/generate/character` responde **503** *AI generation is not configured*.
 * Autoría asistida (creator): `POST /api/creator/llm/quests/generate` (dry run
   salvo `commit:true`), `POST /api/creator/llm/quests/contextual` (nueva),
-  `POST /api/creator/llm/rooms/:id/description`,
+  `POST /api/creator/llm/npcs/generate` (dry run salvo `commit:true`; espeja
+  roles/rangos de la fábrica de NPCs), `POST /api/creator/llm/rooms/:id/description`,
   `GET|POST /api/creator/llm/prompts`, `POST /api/creator/llm/prompts/:id/test`.
 * `POST /api/creator/llm/quests/contextual` genera **una** quest ajustada al
   contexto: body `{"playerLevel":N,"zoneId":"…","theme":"…"}`

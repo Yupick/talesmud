@@ -19,8 +19,10 @@ type LLMHandler struct {
 	Pipeline      *llmgen.Pipeline
 	Registry      llmprompt.Registry
 	QuestGen      *llmgen.QuestGenerator
+	NPCGen        *llmgen.NPCGenerator
 	RoomsService  service.RoomsService
 	QuestsService service.QuestsService
+	NPCService    service.NPCTemplatesService
 }
 
 // GenerateQuestsRequest is the body for POST llm/quests/generate.
@@ -143,6 +145,81 @@ func (h *LLMHandler) GenerateContextualQuest(c *gin.Context) {
 		"attempts": res.Attempts,
 		"cached":   res.Cached,
 	})
+}
+
+// GenerateNPCRequest is the body for POST llm/npcs/generate.
+type GenerateNPCRequest struct {
+	Name       string `json:"name"`
+	Role       string `json:"role"`
+	Level      int    `json:"level"`
+	Theme      string `json:"theme"`
+	ZoneID     string `json:"zoneId"`
+	QuestGiver bool   `json:"questGiver"`
+	Commit     bool   `json:"commit"`
+}
+
+// GenerateNPC creates one NPC template candidate. By default it is a dry run;
+// set commit=true to persist it through the NPC template service.
+func (h *LLMHandler) GenerateNPC(c *gin.Context) {
+	if h.NPCGen == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "LLM NPC generation is not configured"})
+		return
+	}
+	var body GenerateNPCRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if body.Commit && h.NPCService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "npc template storage is not available"})
+		return
+	}
+	// A dry run is a read-only preview: keep it out of the creator audit log.
+	c.Set("audit.skip", !body.Commit)
+
+	res, err := h.NPCGen.GenerateNPC(c.Request.Context(), llmgen.GenerateNPCRequest{
+		Name:       body.Name,
+		Role:       body.Role,
+		Level:      body.Level,
+		Theme:      body.Theme,
+		ZoneID:     body.ZoneID,
+		QuestGiver: body.QuestGiver,
+		UserID:     llmUserID(c),
+	})
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, llmgen.ErrLLMUnavailable) {
+			status = http.StatusServiceUnavailable
+		} else if errors.Is(err, llmgen.ErrGeneration) {
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+
+	issuesOut := res.Issues
+	if issuesOut == nil {
+		issuesOut = []llmgen.NPCIssue{}
+	}
+	out := gin.H{
+		"npc":      res.NPC,
+		"issues":   issuesOut,
+		"dryRun":   !body.Commit,
+		"source":   res.Source,
+		"attempts": res.Attempts,
+		"cached":   res.Cached,
+	}
+	if body.Commit {
+		created, storeErr := h.NPCService.Create(res.NPC)
+		if storeErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": storeErr.Error()})
+			return
+		}
+		out["id"] = created.ID
+		out["npc"] = created
+		out["dryRun"] = false
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // GenerateRoomDescriptionRequest is the optional body for the room endpoint.
