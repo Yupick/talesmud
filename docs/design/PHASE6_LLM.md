@@ -242,7 +242,7 @@ func RequireVariables(t *Template, vars map[string]any) error
 | `npc.memory_summary` | json `{"summary": "…"}` | 0.2 | 200 | §6.3 (memoria largo plazo; Batch 26, resumen asíncrono con `SummarySource`) | ✅ |
 | `quest.generate` | json (array `quests[]`) | 0.7 | 1200 | §6.4 | ✅ |
 | `room.description` | text | 0.75 | 300 | §6.7 (regenerar descripción) | ✅ |
-| `npc.generate` | json (NPC + `llm.persona`) | 0.8 | 700 | §6.7 | ⛔ siguiente |
+| `npc.generate` | json (NPC + `llm.persona`) | 0.8 | 700 | §6.7 | ✅ |
 | `dialog.generate` | json (árbol `Dialog`) | 0.8 | 900 | §6.7 | ⛔ siguiente |
 | `dm.narration` | text (≤240 runes) | 0.9 | 120 | §6.5 | ✅ |
 | `dm.decision` | json enum acción | 0.2 | 60 | §6.5 (modo avanzado) | ⛔ siguiente |
@@ -285,7 +285,7 @@ func RequireVariables(t *Template, vars map[string]any) error
 |---|---|
 | **Nuevo** | `pkg/service/llmprompt/prompt.go`, `registry.go`, `inject.go`, `embed.go` (`//go:embed prompts/*.yaml`), `llm_prompt_test.go` |
 | **Nuevo** | `pkg/service/llmprompt/prompts/{character.name,character.description,quest.generate,npc.dialogue,room.description,dm.narration}.yaml` |
-| **Nuevo** | `pkg/service/llmprompt/prompts/{npc.generate,dialog.generate,npc.memory_summary,dm.decision}.yaml` (pueden llegar en el siguiente corte) |
+| **Nuevo** | `pkg/service/llmprompt/prompts/npc.generate.yaml` (✅) y `{dialog.generate,npc.memory_summary,dm.decision}.yaml` (siguiente corte) |
 | **Editar** | `pkg/server/handler/generate.go` — sustituir `generateName`/`generateDescription` + `buildNameUserPrompt`/`buildDescriptionUserPrompt` por `reg.Render("character.name", vars)` |
 | **Editar** | `.env.example` (+ `LLM_PROMPT_DIR`) y, si se documenta, `docs/architecture.md` §3 LLM (solo al implementar) |
 
@@ -1277,7 +1277,7 @@ pobre → se puede enriquecer con datos reales del catálogo (ya lo hace en ques
 | Método + ruta | Body | Respuesta | Escribe | MVP |
 |---|---|---|---|---|
 | `POST /api/llm/quests/generate` | `QuestGenRequest` | `QuestGenResult` | No (dry-run) | ✅ |
-| `POST /api/llm/npcs/generate` | `{nameHint, area, role, level, theme}` | `{npc, dialog?, issues, response}` | No | ⛔ sig. |
+| `POST /api/creator/llm/npcs/generate` | `{name?, role?, level, theme?, zoneId?, questGiver?, commit?}` | `{id?, npc, issues[], dryRun, source, attempts, cached}` | Sí con `commit:true` (auditado en `npc-templates`) | ✅ |
 | `POST /api/llm/dialogs/generate` | `{npcId, goal, theme}` | `{dialog, issues, response}` | No | ⛔ sig. |
 | `POST /api/llm/rooms/:id/description` | `{dryRun:true}` | `{description, response}` | No (MVP: solo dry-run; ver nota) | ✅ |
 | `POST /api/llm/prompts/:id/test` | `{vars:{…}}` | `{rendered:{system,user,hash}, raw, parsed, issues, latencyMS}` | No | ✅ |
@@ -1286,10 +1286,11 @@ pobre → se puede enriquecer con datos reales del catálogo (ya lo hace en ques
 | `GET /api/llm/stats` (grupo `admin`, `server.go:564`) | — | contadores `llmgen.Stats` | No | ⛔ sig. |
 
 Notas de diseño:
-* **Solo producir candidatos**: la escritura real pasa por los endpoints CRUD ya auditados
-  (`creator.POST("quests")`, `creator.POST("npcs")`, `creator.PUT("rooms/:id")`). Si en algún momento
-  se quiere escritura directa desde un endpoint `/api/llm/*`, hay que registrar la ruta en
-  `auditRoutes` (`handler/audit.go:25`) — condición explícita de aceptación para ese cambio.
+* **Solo producir candidatos** por defecto: los endpoints devuelven un candidato y el Creator
+  decide si lo guarda en el CRUD ya auditado. `POST /api/creator/llm/npcs/generate` admite
+  `commit:true`, que persiste el NPC vía `NPCTemplatesService`; esa ruta está registrada en
+  `auditRoutes` (`handler/audit.go`) como `npc-templates/create`, y el dry-run se excluye del
+  audit log.
 * `POST /api/llm/rooms/:id/description` es **siempre dry-run en el MVP**: el form de
   `RoomInspector.svelte` rellena el textarea y guarda con el `PUT /api/rooms/:id` existente (ya
   auditado). El write-through (`dryRun=false` ⇒ `RoomsService.Update`) queda para el siguiente corte y
@@ -1368,7 +1369,7 @@ Guardar permanece deshabilitado si `valid=false`.
 **Plan por cortes**:
 * **MVP**: `POST llm/quests/generate`, `POST llm/rooms/:id/description` (dry-run), `GET llm/prompts`,
   `POST llm/prompts/:id/test`, `GET llm/status`, botones en QuestsEditor/RoomInspector, `api/llm.js`.
-* **Siguiente**: `llm/npcs/generate`, `llm/dialogs/generate`, write-through con `auditRoutes`,
+* **Siguiente**: `llm/dialogs/generate`, write-through de `room.description` con `auditRoutes`,
   `GET llm/stats`, bench con historial, preview persistida como *prompt test case*.
 
 ---
@@ -1398,7 +1399,7 @@ decisiones de combate, auto-publicación.
 
 1. Resumen de memoria (`npc.memory_summary`) y hechos persistentes.
 2. DM: eventos adicionales + modo B (`dm.decision`) con whitelist.
-3. `npc.generate` / `dialog.generate` + write-through auditado (`auditRoutes`).
+3. `dialog.generate` + write-through auditado de `room.description` (`auditRoutes`).
 4. `GET /api/llm/stats`, moderación opcional `LLM_MODERATION=1`, invalidación de cache por versión de mundo.
 5. Documentación: actualizar `docs/architecture.md` §3 LLM, `PROJECT.md`, `FEATURES.md` (obligatorio
    según `AGENTS.md` al implementar — **fuera del alcance de este documento de diseño**).

@@ -1,0 +1,48 @@
+id: npc.generate
+version: "1.0.0"
+task: npc
+output: json
+temperature: 0.8
+maxTokens: 900
+timeoutSeconds: 45
+retry: 1
+variables:
+  - { name: role,       required: true,  untrusted: false }
+  - { name: level,      required: true,  untrusted: false }
+  - { name: questGiver, required: false, untrusted: false }
+  - { name: skills,     required: true,  untrusted: false }
+  - { name: zone,       required: false, untrusted: true, maxRunes: 80, label: Zone }
+  - { name: theme,      required: false, untrusted: true, maxRunes: 120, label: Theme }
+  - { name: nameHint,   required: false, untrusted: true, maxRunes: 60, label: Name hint }
+system: |
+  Eres diseñador de NPCs y mobs para un dungeon-crawler MUD de fantasía en español.
+  Devuelve SOLO JSON válido, sin texto adicional ni bloques de código, con esta forma exacta:
+  {"name":str,"description":str,
+   "role":"merchant|guard|quest_giver|trainer|innkeeper|critter|enemy|boss",
+   "creatureType":"beast|humanoid|undead|elemental|construct|demon|dragon|aberration",
+   "combatStyle":"melee|ranged|magic|swarm|brute|agile",
+   "difficulty":"trivial|easy|normal|hard|boss",
+   "level":int,"maxHp":int,"damageMin":int,"damageMax":int,
+   "aggressive":bool,"aggroRadius":int,"xpReward":int,"goldMin":int,"goldMax":int,
+   "behavior":{"stateMachine":[{"from":str,"event":"aggro|target_lost","to":str}],
+               "aggro":{"radius":int,"conditions":[str]},
+               "abilities":[{"id":str,"cooldown":int,"range":int}]},
+   "llm":{"enabled":bool,"persona":str,"voice":str,"goals":[str],"secrets":[str]} | null}
+  Reglas:
+  - El nivel debe ser exactamente {{.level}}; escala maxHp, daño, xp y oro a ese nivel.
+  - role debe ser exactamente "{{.role}}".
+  - Si role es "enemy" o "boss", aggressive=true y dificultad acorde; el resto es pacífico.
+  - Usa EXCLUSIVAMENTE ids del catálogo de SKILLS para behavior.abilities; máximo 3 habilidades.
+  - Los estados solo pueden ser "idle", "combat", "patrol", "fleeing" o "dead".
+  - Los eventos solo pueden ser "aggro" o "target_lost".
+  - Un NPC hostil debe tener idle→combat con "aggro" y combat→idle con "target_lost".
+  - Si questGiver=true, role debe ser "quest_giver", llm.enabled=true y llm.persona debe describir al NPC en primera persona.
+  - No inventes items, quests, salas ni ids de skills.
+  - description: 1–3 frases, sin estadísticas ni ids.
+user: |
+  Rol: {{.role}}
+  Nivel objetivo: {{.level}}
+  ¿Es quest giver?: {{if .questGiver}}sí{{else}}no{{end}}
+  CATÁLOGO DE SKILLS (fuente de verdad):
+  {{.skills}}
+fallback: ""

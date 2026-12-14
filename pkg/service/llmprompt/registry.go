@@ -31,9 +31,9 @@ type Savable interface {
 }
 
 type registry struct {
-	dir     string
-	byID    map[string]*Template
-	order   []string
+	dir   string
+	byID  map[string]*Template
+	order []string
 }
 
 // NewRegistry loads the embedded templates and, when dir is non-empty,
@@ -117,6 +117,7 @@ var mandatoryPrompts = []string{
 	"character.name",
 	"character.description",
 	"quest.generate",
+	"npc.generate",
 	"npc.dialogue",
 	"room.description",
 	"dm.narration",

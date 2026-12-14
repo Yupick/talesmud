@@ -63,6 +63,7 @@ var auditRoutes = map[string]auditRoute{
 	"POST /api/character-templates":       {entityType: "character-templates", action: "create"},
 	"PUT /api/character-templates/:id":    {entityType: "character-templates", action: "update"},
 	"DELETE /api/character-templates/:id": {entityType: "character-templates", action: "delete"},
+	"POST /api/creator/llm/npcs/generate": {entityType: "npc-templates", action: "create"},
 	"PUT /api/settings":                   {entityType: "settings", action: "update"},
 }
 
@@ -99,6 +100,9 @@ func AuditWrites(svc service.AuditService) gin.HandlerFunc {
 		cap := &bodyCapture{ResponseWriter: c.Writer}
 		c.Writer = cap
 		c.Next()
+		if c.GetBool("audit.skip") {
+			return
+		}
 		if c.Writer.Status() >= 400 {
 			return
 		}

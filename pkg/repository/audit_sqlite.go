@@ -33,6 +33,7 @@ var entityTables = map[string]string{
 	"scripts":             "scripts",
 	"skills":              "skills",
 	"character-templates": "charactertemplates",
+	"npc-templates":       "npc_templates",
 	"settings":            "server_settings",
 }
 
