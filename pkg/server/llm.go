@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	log "github.com/sirupsen/logrus"
+	"github.com/talesmud/talesmud/pkg/entities/dialogs"
 	npc "github.com/talesmud/talesmud/pkg/entities/npcs"
 	"github.com/talesmud/talesmud/pkg/entities/quests"
 	"github.com/talesmud/talesmud/pkg/mudserver/game"
@@ -21,14 +22,16 @@ import (
 	"github.com/talesmud/talesmud/pkg/service/llm"
 	"github.com/talesmud/talesmud/pkg/service/llmgen"
 	"github.com/talesmud/talesmud/pkg/service/llmprompt"
+	"github.com/talesmud/talesmud/pkg/service/validation"
 )
 
 // llmRuntime bundles the shared LLM building blocks wired once at startup.
 type llmRuntime struct {
-	registry llmprompt.Registry
-	pipeline *llmgen.Pipeline
-	questgen *llmgen.QuestGenerator
-	npcgen   *llmgen.NPCGenerator
+	registry  llmprompt.Registry
+	pipeline  *llmgen.Pipeline
+	questgen  *llmgen.QuestGenerator
+	npcgen    *llmgen.NPCGenerator
+	dialoggen *llmgen.DialogGenerator
 }
 
 // buildLLMRuntime loads the prompt registry, builds the generation pipeline
@@ -46,6 +49,7 @@ func buildLLMRuntime(facade service.Facade) llmRuntime {
 	rt.npcgen = llmgen.NewNPCGenerator(rt.pipeline)
 	if facade != nil {
 		rt.questgen = llmgen.NewQuestGenerator(rt.pipeline, questCatalogFunc(facade), questValidator(facade.QuestsService()))
+		rt.dialoggen = llmgen.NewDialogGenerator(rt.pipeline, dialogValidator(facade))
 	}
 	return rt
 }
@@ -107,6 +111,30 @@ func questValidator(svc service.QuestsService) llmgen.QuestValidator {
 			out = append(out, llmgen.QuestIssue{
 				Severity: i.Severity,
 				Path:     i.Path,
+				Code:     i.Code,
+				Message:  i.Message,
+			})
+		}
+		return out
+	}
+}
+
+// dialogValidator adapts the world validator to the llmgen dialog shape.
+func dialogValidator(facade service.Facade) llmgen.DialogValidator {
+	return func(dialog *dialogs.Dialog) []llmgen.DialogIssue {
+		if facade == nil || dialog == nil {
+			return nil
+		}
+		snapshot, err := validation.BuildSnapshot(facade)
+		if err != nil {
+			return []llmgen.DialogIssue{{Severity: "error", Code: "validation_unavailable", Message: err.Error()}}
+		}
+		res := validation.ValidateDialog(dialog, snapshot)
+		out := make([]llmgen.DialogIssue, 0, len(res.Issues))
+		for _, i := range res.Issues {
+			out = append(out, llmgen.DialogIssue{
+				Severity: string(i.Severity),
+				Path:     i.Field,
 				Code:     i.Code,
 				Message:  i.Message,
 			})

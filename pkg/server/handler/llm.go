@@ -20,6 +20,7 @@ type LLMHandler struct {
 	Registry      llmprompt.Registry
 	QuestGen      *llmgen.QuestGenerator
 	NPCGen        *llmgen.NPCGenerator
+	DialogGen     *llmgen.DialogGenerator
 	RoomsService  service.RoomsService
 	QuestsService service.QuestsService
 	NPCService    service.NPCTemplatesService
@@ -441,6 +442,78 @@ func promptJSON(t *llmprompt.Template) gin.H {
 		"fallback":       t.Fallback,
 		"hash":           t.Hash(),
 	}
+}
+
+// GenerateDialogRequest is the body for POST llm/dialogs/generate.
+type GenerateDialogRequest struct {
+	NPCID string `json:"npcId"`
+	Goal  string `json:"goal"`
+	Theme string `json:"theme"`
+}
+
+// GenerateDialog creates one dialog candidate for an existing NPC. Dry-run only.
+func (h *LLMHandler) GenerateDialog(c *gin.Context) {
+	if h.DialogGen == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "LLM dialog generation is not configured"})
+		return
+	}
+	var body GenerateDialogRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if strings.TrimSpace(body.NPCID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "npcId is required"})
+		return
+	}
+	if h.NPCService == nil || h.QuestsService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "dialog generation context is not available"})
+		return
+	}
+	c.Set("audit.skip", true)
+
+	npcTemplate, err := h.NPCService.FindByID(strings.TrimSpace(body.NPCID))
+	if err != nil || npcTemplate == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "npc not found"})
+		return
+	}
+	allQuests, err := h.QuestsService.FindAll()
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	eligible := llmgen.EligibleQuestsForNPC(allQuests, npcTemplate)
+
+	res, err := h.DialogGen.GenerateDialog(c.Request.Context(), llmgen.GenerateDialogRequest{
+		NPCID:          npcTemplate.ID,
+		NPCName:        npcTemplate.Name,
+		Goal:           body.Goal,
+		Theme:          body.Theme,
+		UserID:         llmUserID(c),
+		EligibleQuests: eligible,
+	})
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, llmgen.ErrLLMUnavailable) {
+			status = http.StatusServiceUnavailable
+		} else if errors.Is(err, llmgen.ErrGeneration) {
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{"error": err.Error(), "issues": res.Issues, "dryRun": true})
+		return
+	}
+	issuesOut := res.Issues
+	if issuesOut == nil {
+		issuesOut = []llmgen.DialogIssue{}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"dialog":   res.Dialog,
+		"issues":   issuesOut,
+		"dryRun":   true,
+		"source":   res.Source,
+		"attempts": res.Attempts,
+		"cached":   res.Cached,
+	})
 }
 
 func llmUserID(c *gin.Context) string {

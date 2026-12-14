@@ -99,6 +99,25 @@ func builtinFallback(req Request, rendered llmprompt.Rendered) (Response, error)
 			JSON:   payload,
 			Source: SourceDeterministic,
 		}, nil
+	case TaskDialogGenerate:
+		npcName := stringVar(req.Vars, "npcName")
+		if npcName == "" {
+			npcName = stringVar(req.Vars, "_npcName")
+		}
+		req2 := GenerateDialogRequest{NPCName: npcName, Theme: stringVar(req.Vars, "theme")}
+		if refs, ok := req.Vars["_eligibleQuests"].([]CatalogRef); ok {
+			req2.EligibleQuests = refs
+		}
+		payload, err := json.Marshal(deterministicDialog(req2))
+		if err != nil {
+			return Response{}, err
+		}
+		return Response{
+			Task:   req.Task,
+			Text:   string(payload),
+			JSON:   payload,
+			Source: SourceDeterministic,
+		}, nil
 	default:
 		return Response{}, fmt.Errorf("llmgen: no deterministic fallback for task %q", req.Task)
 	}

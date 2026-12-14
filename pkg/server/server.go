@@ -395,6 +395,7 @@ func (app *app) setupRoutes() {
 		Registry:      llmRT.registry,
 		QuestGen:      llmRT.questgen,
 		NPCGen:        llmRT.npcgen,
+		DialogGen:     llmRT.dialoggen,
 		RoomsService:  app.Facade.RoomsService(),
 		QuestsService: app.Facade.QuestsService(),
 		NPCService:    app.Facade.NPCTemplatesService(),
@@ -714,6 +715,7 @@ func (app *app) setupRoutes() {
 			creator.POST("creator/llm/quests/generate", llmHandler.GenerateQuests)
 			creator.POST("creator/llm/quests/contextual", llmHandler.GenerateContextualQuest)
 			creator.POST("creator/llm/npcs/generate", llmHandler.GenerateNPC)
+			creator.POST("creator/llm/dialogs/generate", llmHandler.GenerateDialog)
 			creator.POST("creator/llm/rooms/:id/description", llmHandler.GenerateRoomDescription)
 			creator.GET("creator/llm/prompts", llmHandler.ListPrompts)
 			creator.POST("creator/llm/prompts", llmHandler.SavePrompt)
