@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 
@@ -26,10 +28,61 @@ func (h *ServerSettingsHandler) GetServerSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// UpdateServerSettings updates the server settings (protected).
+// UpdateServerSettings updates server settings (protected).
+//
+// The payload is merged over the stored settings so omitted fields keep their
+// current values. This prevents partial/older clients from accidentally wiping
+// fields they do not manage (start room, muted health rules, dungeon caps).
+// Fields explicitly present in JSON are updated, including intentional zero
+// values.
 func (h *ServerSettingsHandler) UpdateServerSettings(c *gin.Context) {
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	if len(body) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is required"})
+		return
+	}
+
+	var patch map[string]json.RawMessage
+	if err := json.Unmarshal(body, &patch); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(patch) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is required"})
+		return
+	}
+
+	current, err := h.Service.Get()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	base, err := json.Marshal(current)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	var mergedMap map[string]json.RawMessage
+	if err := json.Unmarshal(base, &mergedMap); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	for k, v := range patch {
+		mergedMap[k] = v
+	}
+	mergedJSON, err := json.Marshal(mergedMap)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
 	var s settings.ServerSettings
-	if err := c.ShouldBindJSON(&s); err != nil {
+	if err := json.Unmarshal(mergedJSON, &s); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
