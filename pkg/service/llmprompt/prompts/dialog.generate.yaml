@@ -1,0 +1,47 @@
+id: dialog.generate
+version: "1.0.0"
+task: dialog
+output: json
+temperature: 0.8
+maxTokens: 900
+timeoutSeconds: 45
+retry: 1
+variables:
+  - { name: npcName, required: true,  untrusted: false }
+  - { name: npcId,   required: true,  untrusted: false }
+  - { name: quests,  required: true,  untrusted: false }
+  - { name: goal,    required: false, untrusted: true, maxRunes: 160, label: Goal }
+  - { name: theme,   required: false, untrusted: true, maxRunes: 120, label: Theme }
+system: |
+  Eres diseñador de diálogos para un dungeon-crawler MUD de fantasía en español.
+  Devuelve SOLO JSON válido, sin texto adicional ni bloques de código, con esta forma exacta:
+  {
+    "name": "string",
+    "nodeId": "root",
+    "text": "string",
+    "options": [
+      {
+        "nodeId": "string",
+        "text": "string",
+        "questId": "string opcional",
+        "action": "accept|complete|progress opcional",
+        "isDialogExit": false,
+        "answer": { "nodeId":"string", "text":"string", "options":[...], "isDialogExit": false }
+      }
+    ]
+  }
+  Reglas:
+  - El nodo raíz debe tener nodeId "root".
+  - Tono de fantasía en español, breve y jugable.
+  - 1 a 4 opciones por nodo; profundidad máxima aproximada 4.
+  - Incluye al menos un camino de salida (isDialogExit=true o nodo final sin opciones).
+  - Usa EXCLUSIVAMENTE questId presentes en el catálogo de quests elegibles.
+  - Usa action solo con questId y solo con valores accept, complete o progress.
+  - No inventes quests, NPCs, items, salas ni IDs.
+  - No uses markdown.
+user: |
+  NPC: {{.npcName}} ({{.npcId}})
+  Catálogo de quests elegibles (fuente de verdad):
+  {{.quests}}
+  Genera un diálogo coherente con el NPC. Si hay quests elegibles, puede ofrecer una de forma natural; si no, ofrece una conversación útil con salida.
+fallback: ""

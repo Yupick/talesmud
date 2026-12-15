@@ -118,6 +118,7 @@ var mandatoryPrompts = []string{
 	"character.description",
 	"quest.generate",
 	"npc.generate",
+	"dialog.generate",
 	"npc.dialogue",
 	"room.description",
 	"dm.narration",

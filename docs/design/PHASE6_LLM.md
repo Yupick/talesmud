@@ -243,7 +243,7 @@ func RequireVariables(t *Template, vars map[string]any) error
 | `quest.generate` | json (array `quests[]`) | 0.7 | 1200 | §6.4 | ✅ |
 | `room.description` | text | 0.75 | 300 | §6.7 (regenerar descripción) | ✅ |
 | `npc.generate` | json (NPC + `llm.persona`) | 0.8 | 700 | §6.7 | ✅ |
-| `dialog.generate` | json (árbol `Dialog`) | 0.8 | 900 | §6.7 | ⛔ siguiente |
+| `dialog.generate` | json (árbol `Dialog`) | 0.8 | 900 | §6.7 | ✅ dry-run (`/api/creator/llm/dialogs/generate`) |
 | `dm.narration` | text (≤240 runes) | 0.9 | 120 | §6.5 | ✅ |
 | `dm.decision` | json enum acción | 0.2 | 60 | §6.5 (modo avanzado) | ⛔ siguiente |
 
@@ -285,7 +285,7 @@ func RequireVariables(t *Template, vars map[string]any) error
 |---|---|
 | **Nuevo** | `pkg/service/llmprompt/prompt.go`, `registry.go`, `inject.go`, `embed.go` (`//go:embed prompts/*.yaml`), `llm_prompt_test.go` |
 | **Nuevo** | `pkg/service/llmprompt/prompts/{character.name,character.description,quest.generate,npc.dialogue,room.description,dm.narration}.yaml` |
-| **Nuevo** | `pkg/service/llmprompt/prompts/npc.generate.yaml` (✅) y `{dialog.generate,npc.memory_summary,dm.decision}.yaml` (siguiente corte) |
+| **Nuevo** | `pkg/service/llmprompt/prompts/{npc.generate,dialog.generate}.yaml` (✅) y `{npc.memory_summary,dm.decision}.yaml` (siguiente corte) |
 | **Editar** | `pkg/server/handler/generate.go` — sustituir `generateName`/`generateDescription` + `buildNameUserPrompt`/`buildDescriptionUserPrompt` por `reg.Render("character.name", vars)` |
 | **Editar** | `.env.example` (+ `LLM_PROMPT_DIR`) y, si se documenta, `docs/architecture.md` §3 LLM (solo al implementar) |
 
@@ -1399,7 +1399,7 @@ decisiones de combate, auto-publicación.
 
 1. Resumen de memoria (`npc.memory_summary`) y hechos persistentes.
 2. DM: eventos adicionales + modo B (`dm.decision`) con whitelist.
-3. `dialog.generate` + write-through auditado de `room.description` (`auditRoutes`).
+3. `dialog.generate` dry-run generator (`/api/creator/llm/dialogs/generate`) ✅; queda write-through auditado de `room.description` (`auditRoutes`) + auto-attach.
 4. `GET /api/llm/stats`, moderación opcional `LLM_MODERATION=1`, invalidación de cache por versión de mundo.
 5. Documentación: actualizar `docs/architecture.md` §3 LLM, `PROJECT.md`, `FEATURES.md` (obligatorio
    según `AGENTS.md` al implementar — **fuera del alcance de este documento de diseño**).
