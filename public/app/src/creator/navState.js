@@ -117,7 +117,10 @@ export const CREATOR_NAV = [
     id: "operate",
     label: "Operate",
     items: [
+      { id: "server", label: "Server", href: "/creator/server", icon: "dns", admin: true },
       { id: "players", label: "Players", href: "/creator/players", icon: "person", admin: true },
+      { id: "users", label: "Users", href: "/creator/users", icon: "manage_accounts", admin: true },
+      { id: "guest-stats", label: "Guest stats", href: "/creator/guest-stats", icon: "query_stats", admin: true },
       { id: "audit", label: "Audit log", href: "/creator/audit", icon: "history" },
       { id: "drift", label: "Drift", href: "/creator/drift", icon: "difference" },
     ],

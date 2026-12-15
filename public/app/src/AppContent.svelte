@@ -28,6 +28,7 @@
   import News from "./news/News.svelte";
   import UserManagement from "./admin/UserManagement.svelte";
   import GuestStatistics from "./admin/GuestStatistics.svelte";
+  import ServerStatus from "./creator/ServerStatus.svelte";
 </script>
 
 <main class="min-h-[calc(100vh-var(--app-nav-height,72px))]">
@@ -109,6 +110,11 @@
       <SettingsEditor />
     </CreatorLayout>
   </Route>
+  <Route exact path="/creator/server">
+    <CreatorLayout>
+      <ServerStatus />
+    </CreatorLayout>
+  </Route>
   <Route exact path="/creator/players">
     <CreatorLayout>
       <Players />
@@ -132,6 +138,16 @@
   <Route exact path="/creator/spawners">
     <CreatorLayout>
       <SpawnersEditor />
+    </CreatorLayout>
+  </Route>
+  <Route exact path="/creator/users">
+    <CreatorLayout>
+      <UserManagement />
+    </CreatorLayout>
+  </Route>
+  <Route exact path="/creator/guest-stats">
+    <CreatorLayout>
+      <GuestStatistics />
     </CreatorLayout>
   </Route>
   <Route exact path="/manage/users">

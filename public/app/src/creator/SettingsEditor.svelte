@@ -5,7 +5,18 @@
 
   const { isAuthenticated, authToken } = getAuth();
 
-  let settings = { serverName: "", about: "", guestsAllowed: false, maxGuestAccounts: 0 };
+  // Keep the full settings object so PUT does not wipe fields not edited here
+  // (startRoomID, mutedHealthRuleIDs, dungeon caps, etc.).
+  let settings = {
+    serverName: "",
+    about: "",
+    guestsAllowed: false,
+    maxGuestAccounts: 0,
+    startRoomID: "",
+    maxDungeonInstances: 0,
+    maxDungeonPlayersPerInstance: 0,
+    dungeonInstanceTTLMinutes: 0,
+  };
   let saving = false;
   let saveMessage = "";
   let hasLoaded = false;
@@ -15,7 +26,7 @@
     getSettings(
       $authToken,
       (data) => {
-        settings = { ...data };
+        settings = { ...settings, ...(data || {}) };
         hasLoaded = true;
       },
       (err) => console.error("Failed to load settings:", err)
@@ -144,6 +155,48 @@
               <p class="text-xs text-slate-400 dark:text-slate-500">
                 Maximum number of concurrent guest accounts. Set to 0 for unlimited.
               </p>
+            </div>
+          </div>
+
+          <div class="card p-6 space-y-6 mt-6">
+            <h2 class="text-lg font-semibold">Dungeon Limits</h2>
+            <p class="text-xs text-slate-400 dark:text-slate-500 -mt-4">
+              Caps for live dungeon instances. 0 means unlimited (TTL defaults to 30 minutes when not set).
+            </p>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="space-y-1.5">
+                <label class="label-caps" for="max_dungeon_instances">Max Instances</label>
+                <input
+                  id="max_dungeon_instances"
+                  type="number"
+                  min="0"
+                  class="input-base w-32"
+                  bind:value={settings.maxDungeonInstances}
+                />
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="label-caps" for="max_dungeon_players">Max Players / Instance</label>
+                <input
+                  id="max_dungeon_players"
+                  type="number"
+                  min="0"
+                  class="input-base w-32"
+                  bind:value={settings.maxDungeonPlayersPerInstance}
+                />
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="label-caps" for="dungeon_ttl">Instance TTL (minutes)</label>
+                <input
+                  id="dungeon_ttl"
+                  type="number"
+                  min="0"
+                  class="input-base w-32"
+                  bind:value={settings.dungeonInstanceTTLMinutes}
+                />
+              </div>
             </div>
           </div>
         </div>
