@@ -7,6 +7,7 @@
   let summary = null;
   let loading = true;
   let error = null;
+  let lastLoaded = null;
 
   function loadStats() {
     loading = true;
@@ -15,11 +16,12 @@
       $authToken,
       (data) => {
         summary = data;
+        lastLoaded = new Date();
         loading = false;
       },
-      (err) => {
+        (err) => {
         console.error("Failed to load guest stats:", err);
-        error = "Failed to load guest statistics";
+        error = err?.response?.data?.error || err?.message || "Failed to load guest statistics";
         loading = false;
       }
     );
@@ -60,6 +62,9 @@
         <span class="material-symbols-outlined text-base">refresh</span>
         Refresh
       </button>
+      {#if lastLoaded}
+        <span class="text-xs text-slate-400 ml-2">Updated {lastLoaded.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "UTC" })}</span>
+      {/if}
     </div>
 
     {#if loading}
@@ -76,22 +81,22 @@
       <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div class="card p-5">
           <p class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">Total All-Time</p>
-          <p class="text-3xl font-bold">{summary.totalAllTime}</p>
+          <p class="text-3xl font-bold">{summary?.totalAllTime ?? "—"}</p>
           <p class="text-xs text-slate-400 mt-1">guest sessions</p>
         </div>
         <div class="card p-5">
           <p class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">Today</p>
-          <p class="text-3xl font-bold">{summary.today}</p>
+          <p class="text-3xl font-bold">{summary?.today ?? "—"}</p>
           <p class="text-xs text-slate-400 mt-1">sessions (UTC)</p>
         </div>
         <div class="card p-5">
           <p class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">This Week</p>
-          <p class="text-3xl font-bold">{summary.thisWeek}</p>
+          <p class="text-3xl font-bold">{summary?.thisWeek ?? "—"}</p>
           <p class="text-xs text-slate-400 mt-1">last 7 days</p>
         </div>
         <div class="card p-5 relative">
           <p class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">Active Now</p>
-          <p class="text-3xl font-bold">{summary.activeNow}</p>
+          <p class="text-3xl font-bold">{summary?.activeNow ?? 0}</p>
           <p class="text-xs text-slate-400 mt-1">live sessions</p>
           {#if summary.activeNow > 0}
             <span class="absolute top-4 right-4 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -125,6 +130,10 @@
               </div>
             {/each}
           </div>
+        </div>
+      {:else}
+        <div class="card p-8 text-center text-slate-500">
+          <p>No guest session data yet.</p>
         </div>
       {/if}
 
