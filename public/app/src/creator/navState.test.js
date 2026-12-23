@@ -89,7 +89,7 @@ test("rooms highlight covers /creator and dialog graph stays distinct", () => {
   assert.equal(activeGroupId(CREATOR_NAV, "/creator/spawners"), "world");
 });
 
-test("players stay admin-only and audit stays visible", () => {
+test("admin-only operate items stay hidden for creators", () => {
   const creator = visibleNav(CREATOR_NAV, false);
   const operate = creator.find((group) => group.id === "operate");
   assert.deepEqual(
@@ -99,8 +99,11 @@ test("players stay admin-only and audit stays visible", () => {
   const admin = visibleNav(CREATOR_NAV, true).find((group) => group.id === "operate");
   assert.deepEqual(
     admin.items.map((item) => item.id),
-    ["players", "audit", "drift"]
+    ["server", "players", "users", "guest-stats", "audit", "drift"]
   );
+  assert.equal(isNavActive("/creator/server", admin.items.find((i) => i.id === "server")), true);
+  assert.equal(isNavActive("/creator/users", admin.items.find((i) => i.id === "users")), true);
+  assert.equal(isNavActive("/creator/guest-stats", admin.items.find((i) => i.id === "guest-stats")), true);
 });
 
 test("rail shortcut ignores typing targets and unmodified keys", () => {
