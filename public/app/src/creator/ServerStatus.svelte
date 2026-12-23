@@ -1,9 +1,11 @@
 <script>
   import { onMount } from "svelte";
   import { getAuth } from "../auth.js";
-  import { backend } from "../api/base.js";
+  import { userRole } from "../stores.js";
   import { getLiveInstances, getServerInfo } from "../api/live.js";
   import { getGuestStatsSummary } from "../api/gueststats.js";
+  import { getServerMetrics, reloadWorldIndex } from "../api/serverStatus.js";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
 
   const { isAuthenticated, authToken } = getAuth();
 
@@ -13,7 +15,13 @@
   let guestSummary = null;
   let instances = [];
   let health = null;
+  let metrics = null;
   let lastLoaded = null;
+
+  let reloadOpen = false;
+  let reloading = false;
+  let reloadMessage = "";
+  let reloadError = "";
 
   async function load() {
     if (!$authToken) return;
@@ -21,16 +29,18 @@
     error = "";
     const headers = { Authorization: `Bearer ${$authToken}` };
     try {
-      const [serverInfo, summary, inst, healthRes] = await Promise.all([
+      const [serverInfo, summary, inst, healthRes, metricsRes] = await Promise.all([
         getServerInfo().catch(() => null),
         new Promise((resolve) => getGuestStatsSummary($authToken, resolve, () => resolve(null))),
         getLiveInstances($authToken).catch(() => []),
         fetch(`${window.location.origin}/health`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        getServerMetrics($authToken).catch(() => null),
       ]);
       info = serverInfo;
       guestSummary = summary;
       instances = Array.isArray(inst) ? inst : [];
       health = healthRes;
+      metrics = metricsRes;
       lastLoaded = new Date();
     } catch (err) {
       error = err?.message || "Failed to load server status.";
@@ -39,11 +49,52 @@
     }
   }
 
+  async function runReload() {
+    reloadOpen = false;
+    reloading = true;
+    reloadMessage = "";
+    reloadError = "";
+    try {
+      const res = await reloadWorldIndex($authToken);
+      reloadMessage = `${res.summary || "World index rebuilt."} Audit: ${res.auditId || "n/a"}`;
+      await load();
+    } catch (err) {
+      reloadError = err?.response?.data?.error || err?.message || "Failed to reload world index.";
+    } finally {
+      reloading = false;
+    }
+  }
+
   function fmt(value) {
     if (value === null || value === undefined || value === "") return "—";
     return String(value);
   }
 
+  function fmtUptime(seconds) {
+    if (typeof seconds !== "number" || seconds < 0) return "—";
+    const d = Math.floor(seconds / 86400);
+    const h = Math.floor((seconds % 86400) / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.floor(seconds % 60);
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
+
+  function fmtMB(bytes) {
+    if (typeof bytes !== "number") return "—";
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function fmtDate(value) {
+    if (!value || String(value).startsWith("0001-")) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+    return date.toLocaleString();
+  }
+
+  $: isAdmin = $userRole === "admin";
   $: if ($isAuthenticated && $authToken && !lastLoaded && !loading) {
     load();
   }
@@ -52,6 +103,17 @@
     if ($isAuthenticated && $authToken) load();
   });
 </script>
+
+<ConfirmDialog
+  open={reloadOpen}
+  tone="ops"
+  title="Rebuild world index?"
+  detail="Reloads the cached creator search/reference graph from the current stored content."
+  hint="This does not restart the server or reimport content packs. The action is recorded in the audit log."
+  confirmLabel="Reload index"
+  on:confirm={runReload}
+  on:cancel={() => (reloadOpen = false)}
+/>
 
 {#if !$isAuthenticated}
   <div class="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -68,9 +130,20 @@
               Admin view of the running server. Use this for alpha smoke checks and operations handoff.
             </p>
           </div>
-          <div class="flex items-center gap-3">
+          <div class="flex flex-wrap items-center gap-3">
             {#if lastLoaded}
               <span class="text-xs text-slate-400">Updated {lastLoaded.toLocaleTimeString()}</span>
+            {/if}
+            {#if isAdmin}
+              <button
+                class="btn btn-outline"
+                type="button"
+                on:click={() => (reloadOpen = true)}
+                disabled={reloading}
+              >
+                <span class="material-symbols-outlined text-sm">sync</span>
+                {reloading ? "Reloading..." : "Reload world index"}
+              </button>
             {/if}
             <button class="btn btn-primary" type="button" on:click={load} disabled={loading}>
               <span class="material-symbols-outlined text-sm">refresh</span>
@@ -81,6 +154,12 @@
 
         {#if error}
           <div class="card p-4 text-sm text-red-400">{error}</div>
+        {/if}
+        {#if reloadError}
+          <div class="card p-4 text-sm text-red-400">{reloadError}</div>
+        {/if}
+        {#if reloadMessage}
+          <div class="card p-4 text-sm text-emerald-400">{reloadMessage}</div>
         {/if}
 
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -106,6 +185,26 @@
             <p class="mt-2 text-xl font-semibold">{guestSummary?.activeNow ?? "—"}</p>
             <p class="text-xs text-slate-400 mt-1">Live guest sessions</p>
           </div>
+          <div class="card p-5">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Uptime</p>
+            <p class="mt-2 text-xl font-semibold">{fmtUptime(metrics?.uptimeSeconds)}</p>
+            <p class="text-xs text-slate-400 mt-1">Process runtime</p>
+          </div>
+          <div class="card p-5">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Go Runtime</p>
+            <p class="mt-2 text-xl font-semibold">{fmt(metrics?.goroutines)}</p>
+            <p class="text-xs text-slate-400 mt-1">Goroutines · {fmtMB(metrics?.memSysBytes)} sys</p>
+          </div>
+          <div class="card p-5">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Online Players</p>
+            <p class="mt-2 text-xl font-semibold">{metrics?.live?.onlineCharacters ?? "—"}</p>
+            <p class="text-xs text-slate-400 mt-1">Live characters</p>
+          </div>
+          <div class="card p-5">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">World Index</p>
+            <p class="mt-2 text-xl font-semibold">{fmt(metrics?.worldIndexLoads)}</p>
+            <p class="text-xs text-slate-400 mt-1">Index rebuilds</p>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -118,7 +217,7 @@
               <div class="flex justify-between gap-4"><dt class="text-slate-400">Default theme</dt><dd class="font-mono text-xs">{fmt(info?.defaultTheme)}</dd></div>
             </dl>
             <p class="text-xs text-slate-500 mt-4">
-              Public info comes from <code>/api/server-info</code>. Operational controls (start/stop/restart, logs, backup/restore) are not exposed by the server API yet.
+              Public info comes from <code>/api/server-info</code>. Operational process controls (start/stop/restart, logs, backup/restore) are not exposed by the server API yet.
             </p>
           </div>
 
@@ -127,7 +226,12 @@
             <dl class="space-y-3 text-sm">
               <div class="flex justify-between gap-4"><dt class="text-slate-400">Active guest sessions</dt><dd>{guestSummary?.activeNow ?? "—"}</dd></div>
               <div class="flex justify-between gap-4"><dt class="text-slate-400">Guest sessions today</dt><dd>{guestSummary?.today ?? "—"}</dd></div>
+              <div class="flex justify-between gap-4"><dt class="text-slate-400">Online characters</dt><dd>{metrics?.live?.onlineCharacters ?? "—"}</dd></div>
+              <div class="flex justify-between gap-4"><dt class="text-slate-400">Live NPCs</dt><dd>{metrics?.live?.liveNPCs ?? "—"}</dd></div>
               <div class="flex justify-between gap-4"><dt class="text-slate-400">Live dungeon instances</dt><dd>{instances.length}</dd></div>
+              <div class="flex justify-between gap-4"><dt class="text-slate-400">Goroutines</dt><dd>{fmt(metrics?.goroutines)}</dd></div>
+              <div class="flex justify-between gap-4"><dt class="text-slate-400">Allocated / sys memory</dt><dd class="font-mono text-xs">{fmtMB(metrics?.memAllocBytes)} / {fmtMB(metrics?.memSysBytes)}</dd></div>
+              <div class="flex justify-between gap-4"><dt class="text-slate-400">Go version / CPUs</dt><dd class="font-mono text-xs">{fmt(metrics?.goVersion)} · {fmt(metrics?.numCPU)}</dd></div>
               <div class="flex justify-between gap-4"><dt class="text-slate-400">Health endpoint</dt><dd class="font-mono text-xs">{fmt(health?.status || "no response")}</dd></div>
             </dl>
             <p class="text-xs text-slate-500 mt-4">
@@ -148,20 +252,20 @@
                 <thead>
                   <tr class="border-b border-slate-200 dark:border-slate-800">
                     <th class="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">Copy ID</th>
-                    <th class="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">Dungeon</th>
-                    <th class="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">Owner</th>
+                    <th class="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">Source Room</th>
                     <th class="px-4 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">Players</th>
-                    <th class="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">Zone</th>
+                    <th class="px-4 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">Room Clones</th>
+                    <th class="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">Created</th>
                   </tr>
                 </thead>
                 <tbody>
                   {#each instances as inst (inst.id)}
                     <tr class="border-b border-slate-100 dark:border-slate-800/50">
                       <td class="px-4 py-2.5 font-mono text-xs text-slate-400">{fmt(inst.id)}</td>
-                      <td class="px-4 py-2.5">{fmt(inst.dungeonName || inst.dungeonId)}</td>
-                      <td class="px-4 py-2.5 font-mono text-xs text-slate-400">{fmt(inst.ownerName || inst.ownerId)}</td>
-                      <td class="px-4 py-2.5 text-right">{inst.occupants?.length || 0}</td>
-                      <td class="px-4 py-2.5 font-mono text-xs text-slate-400">{fmt(inst.zoneId)}</td>
+                      <td class="px-4 py-2.5 font-mono text-xs text-slate-400">{fmt(inst.sourceRoom)}</td>
+                      <td class="px-4 py-2.5 text-right">{inst.players?.length || 0}</td>
+                      <td class="px-4 py-2.5 text-right">{inst.cloneIds?.length || 0}</td>
+                      <td class="px-4 py-2.5 text-xs text-slate-400">{fmtDate(inst.created)}</td>
                     </tr>
                   {/each}
                 </tbody>

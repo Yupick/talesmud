@@ -72,8 +72,16 @@ func (h *SearchHandler) index() (*worldindex.Index, error) {
 	if h == nil || h.Facade == nil {
 		return nil, errSearchUnavailable
 	}
+	return loadWorldIndex(h.Facade)
+}
+
+// loadWorldIndex loads (or returns the cached) live creator world index.
+func loadWorldIndex(facade service.Facade) (*worldindex.Index, error) {
+	if facade == nil {
+		return nil, errSearchUnavailable
+	}
 	return worldindex.Live.Index(func() (worldindex.Snapshot, error) {
-		world, err := contenthealth.WorldFromFacade(h.Facade)
+		world, err := contenthealth.WorldFromFacade(facade)
 		if err != nil {
 			return worldindex.Snapshot{}, err
 		}

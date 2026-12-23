@@ -287,7 +287,7 @@ array; GET `:id` → entidad (404 si falta); POST → entidad creada; PUT `:id` 
 | GET/POST/PUT/DELETE | `/api/skills` · `/api/skills/:id` | Habilidades; `/api/spells` y `/api/spells/:id` son alias de las mismas rutas |
 | GET/POST/PUT/DELETE | `/api/classes` · `/api/classes/:id` | Clases del class-kit (`data/classes/*.yaml`); `GET` sin token mantiene el catálogo público |
 | POST | `/api/classes/:id/duplicate` | Duplica una clase; body opcional `{id, name}`, por defecto `<id>_copy` |
-| GET/PUT | `/api/settings` | Ajustes del servidor (`ServerSettings`); incluye `maxDungeonInstances`, `maxDungeonPlayersPerInstance` y `dungeonInstanceTTLMinutes`. `PUT` reemplaza el documento completo: enviar todos los campos para no resetear límites a `0` (ilimitado) |
+| GET/PUT | `/api/settings` | Ajustes del servidor (`ServerSettings`); incluye `maxDungeonInstances`, `maxDungeonPlayersPerInstance` y `dungeonInstanceTTLMinutes`. `PUT` fusiona los campos enviados sobre los guardados: los campos omitidos conservan su valor y los valores explícitos (`0`, `false`) se aplican |
 | GET/POST/DELETE | `/api/backgrounds` · `/api/backgrounds/upload` · `/api/backgrounds/:filename` | Upload multipart, máx 10 MB, png/jpg/jpeg/webp |
 | GET | `/api/world/graph` · `/api/world/rooms-minimal` | Datos del grafo para el mapa del editor |
 | GET | `/api/balance/enemy-scaling` | Tablas de escalado de dificultad: `{tiers, namedOverrides}` |
@@ -354,6 +354,8 @@ array; GET `:id` → entidad (404 si falta); POST → entidad creada; PUT `:id` 
 | GET | `/api/admin/stats/guests/daily?days=` | Serie diaria |
 | GET | `/api/admin/llm/status` | `{enabled, provider, stats}` |
 | GET | `/api/admin/llm/stats` | Solo contadores del pipeline |
+| GET | `/api/admin/server/metrics` | Contadores runtime seguros: `{status, uptimeSeconds, goVersion, numCPU, goroutines, memAllocBytes, memSysBytes, worldIndexLoads, live}`; sin secretos ni variables de entorno |
+| POST | `/api/admin/server/reload-world` | Reconstruye el índice cacheado de mundo/referencias desde el contenido almacenado; body `{confirm:true}` → `{status:"reloaded", loads, counts, auditId, summary, note}`. No reinicia el proceso ni reimporta packs; registra audit `reload-world` (`source:"ops"`) |
 
 **Ops disponibles** (`Game.RunOp`, `pkg/mudserver/game/ops.go:70-133`):
 

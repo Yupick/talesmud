@@ -540,6 +540,12 @@ func (app *app) setupRoutes() {
 			liveGame, _ = ctrl.(*game.Game)
 		}
 		healthHandler.Game = liveGame
+		serverStatus := &handler.ServerStatusHandler{
+			Facade:       app.Facade,
+			Game:         liveGame,
+			GuestService: app.Facade.GuestService(),
+			AuditService: app.Facade.AuditService(),
+		}
 		llmRT.installDMNarrator(liveGame, app.Facade)
 		llmRT.installDMDecision(liveGame, app.Facade)
 		llmRT.installContextualQuestProvider(liveGame, app.Facade)
@@ -760,6 +766,10 @@ func (app *app) setupRoutes() {
 			// LLM provider status and counters (admin-only).
 			adminAPI.GET("llm/status", llmHandler.Status)
 			adminAPI.GET("llm/stats", llmHandler.Stats)
+
+			// Server runtime metrics and audited world-index reload (admin-only).
+			adminAPI.GET("server/metrics", serverStatus.Metrics)
+			adminAPI.POST("server/reload-world", serverStatus.ReloadWorld)
 		}
 	}
 

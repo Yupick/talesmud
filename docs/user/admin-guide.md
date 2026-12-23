@@ -40,7 +40,7 @@ SPA del repo (`public/app`), enlace **World Builder** desde el menú de cuenta.
 | Actors | NPCs, Loot tables, Character Templates, Items (plantillas) |
 | Narrative | Dialogs, Dialog Graph, Quests (+ depurador `/creator/quests/debug`) |
 | Systems | Skills, Scripts, Settings |
-| Operate | Players (**solo admin**), Audit log, Drift |
+| Operate | Server, Players, Users, Guest stats (**solo admin**), Audit log, Drift |
 
 * Búsqueda global con **Ctrl+K**; los selectores de entidad usan
   `EntitySelectButton` + modal filtrable (nunca `<select>` para IDs).
@@ -49,6 +49,16 @@ SPA del repo (`public/app`), enlace **World Builder** desde el menú de cuenta.
   export YAML por entidad o completo).
 * Todo lo escrito pasa por `handler.AuditWrites`: cada escritura deja una fila
   en el audit log con instantáneas antes/después (deshacer con `UndoCRUD`).
+* **Server** (`/creator/server`, solo admin) muestra información pública
+  (`/api/server-info`), `/api/health`, métricas runtime seguras
+  (`GET /api/admin/server/metrics`: uptime, Go/goroutines/memoria, contadores
+  en vivo y cargas del índice), guests activos, instancias de mazmorra y un
+  botón de **Reload world index** (`POST /api/admin/server/reload-world`,
+  confirmación + fila de audit). Reconstruye el índice de búsqueda/referencias
+  desde el contenido ya almacenado; **no** hace start/stop/restart de proceso,
+  log tail, backup/restore ni reimport de packs (esos siguen siendo operación
+  de infraestructura).
+* `PUT /api/settings` fusiona campos: omitir un campo no borra su valor actual.
 * Catálogo de capacidades: [`../../FEATURES.md`](../../FEATURES.md) § *Creator UI Capabilities*.
 
 ---
