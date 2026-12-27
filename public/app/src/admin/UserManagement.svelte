@@ -30,11 +30,13 @@
     return err?.response?.data?.error || err?.message || fallback;
   }
 
-  function loadUsers() {
+  function loadUsers({ keepFeedback = false } = {}) {
     loading = true;
     error = null;
-    actionError = "";
-    actionSuccess = "";
+    if (!keepFeedback) {
+      actionError = "";
+      actionSuccess = "";
+    }
     getAllUsers(
       $authToken,
       (data) => {
@@ -89,7 +91,7 @@
       () => {
         actionSuccess = `User ${user.name || user.nickname || user.id} promoted to Creator.`;
         actionBusy = false;
-        loadUsers();
+        loadUsers({ keepFeedback: true });
       },
       (err) => {
         actionError = errMsg(err, "Failed to promote user.");
@@ -110,7 +112,7 @@
       () => {
         actionSuccess = `User ${user.name || user.nickname || user.id} demoted to Player.`;
         actionBusy = false;
-        loadUsers();
+        loadUsers({ keepFeedback: true });
       },
       (err) => {
         actionError = errMsg(err, "Failed to demote user.");
@@ -141,7 +143,7 @@
         actionSuccess = `User ${targetUser.name || targetUser.nickname || targetUser.id} banned.`;
         actionBusy = false;
         closeBanModal();
-        loadUsers();
+        loadUsers({ keepFeedback: true });
       },
       (err) => {
         actionError = errMsg(err, "Failed to ban user.");
@@ -167,7 +169,7 @@
       () => {
         actionSuccess = `User ${user.name || user.nickname || user.id} unbanned.`;
         actionBusy = false;
-        loadUsers();
+        loadUsers({ keepFeedback: true });
       },
       (err) => {
         actionError = errMsg(err, "Failed to unban user.");
@@ -198,7 +200,7 @@
         actionSuccess = `User ${deleteTargetUser.name || deleteTargetUser.nickname || deleteTargetUser.id} deleted.`;
         actionBusy = false;
         closeDeleteModal();
-        loadUsers();
+        loadUsers({ keepFeedback: true });
       },
       (err) => {
         actionError = errMsg(err, "Failed to delete user.");
