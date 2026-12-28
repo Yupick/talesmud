@@ -418,6 +418,7 @@ func (app *app) setupRoutes() {
 		NPCsService:       app.Facade.NPCsService(),
 		DialogsService:    app.Facade.DialogsService(),
 		PartiesService:    app.Facade.PartiesService(),
+		AuditService:      app.Facade.AuditService(),
 	}
 
 	worldRenderer := &handler.WorldRendererHandler{
@@ -432,7 +433,8 @@ func (app *app) setupRoutes() {
 	}
 
 	app.userMgmt = &handler.UserManagementHandler{
-		Service: app.Facade.UsersService(),
+		Service:      app.Facade.UsersService(),
+		AuditService: app.Facade.AuditService(),
 	}
 	userMgmt := app.userMgmt
 

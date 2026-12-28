@@ -100,13 +100,20 @@ SPA del repo (`public/app`), enlace **World Builder** desde el menú de cuenta.
 | `GET /api/live/characters[/:id]` | admin | personajes e inventarios en vivo |
 | `POST /api/audit/:id/undo` | admin | deshace una fila auditable |
 | `GET /api/audit` | creator | últimas escrituras (`limit` ≤ 500); **sin filtros server-side** (el panel filtra en el navegador) |
-| `GET/PUT /api/admin/users…` | admin | listar, cambiar rol (`player`/`creator`), ban/unban, borrar |
+| `GET/PUT /api/admin/users…` | admin | listar, cambiar rol (`player`/`creator`), ban/unban, borrar; cada mutación queda registrada en audit |
 | `GET /api/admin/stats/guests[ /daily]` | admin | analítica de invitados |
 | `GET /api/admin/llm/status`, `/api/admin/llm/stats` | admin | proveedor, modelo y contadores |
 | `GET /admin/export`, `POST /admin/import` | basic auth | export/import legacy con `ADMIN_USER`/`ADMIN_PASSWORD` (mín. 12 caracteres) |
 
 Todas las respuestas de ops devuelven `auditId` y `undoable`; el deshacer vive
 en la pestaña **Audit log** de `/creator`.
+
+Las mutaciones admin de usuarios (`update-role`, `ban`, `unban`, `delete` sobre
+`/api/admin/users`) también dejan fila en el audit log (`source:"ops"`,
+`entityType:"users"`) con instantáneas mínimas de solo `id`, `role` e `isBanned`:
+**no** se guardan email, hash de contraseña, tokens, refid ni otros datos
+personales. Estas filas no son deshacibles y un fallo del audit no revierte la
+operación ni se expone en la respuesta HTTP.
 
 ---
 
