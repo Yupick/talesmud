@@ -155,6 +155,9 @@ func invalidateSearch(c *gin.Context) {
 }
 
 // ListAudit returns recent audit rows for creators.
+// Non-admin callers only see creator-source rows; ops rows (which may include
+// other players' actor identities or inventory snapshots) are hidden entirely.
+// Admins see everything. Existing entityType/entityId/limit filters are preserved.
 func ListAudit(svc service.AuditService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if svc == nil {
@@ -170,6 +173,21 @@ func ListAudit(svc service.AuditService) gin.HandlerFunc {
 		if rows == nil {
 			rows = []*audit.Entry{}
 		}
+
+		usr, _ := c.Get("user")
+		user, _ := usr.(*entities.User)
+		isAdmin := user != nil && user.IsAdmin()
+		if !isAdmin {
+			filtered := make([]*audit.Entry, 0, len(rows))
+			for _, entry := range rows {
+				if entry == nil || entry.Source == audit.SourceOps {
+					continue
+				}
+				filtered = append(filtered, entry)
+			}
+			rows = filtered
+		}
+
 		c.JSON(http.StatusOK, rows)
 	}
 }

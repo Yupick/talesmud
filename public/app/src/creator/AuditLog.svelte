@@ -1,9 +1,10 @@
 <script>
-  import { onMount } from "svelte";
-  import { getAuth } from "../auth.js";
-  import { listAudit, undoAudit } from "../api/audit.js";
-  import { showOpsToast } from "./opsToast.js";
-  import { opError } from "./opsFlow.js";
+import { onMount } from "svelte";
+import { getAuth } from "../auth.js";
+import { listAudit, undoAudit } from "../api/audit.js";
+import { showOpsToast } from "./opsToast.js";
+import { opError } from "./opsFlow.js";
+import { userRole } from "../stores.js";
 
   const { isAuthenticated, authToken } = getAuth();
 
@@ -38,6 +39,10 @@
   let undoing = "";
   let loaded = false;
 
+  $: isAdmin = $userRole === "admin";
+  $: subtitle = $userRole === "admin"
+    ? "Creator writes and live ops, newest first. Undo is admin only."
+    : "Creator writes, newest first.";
   $: visible = rows.filter((row) => {
     if (!textFilter) return true;
     const haystack = `${row.summary || ""} ${row.action || ""} ${row.actorName || ""} ${row.entityId || ""}`.toLowerCase();
@@ -112,7 +117,7 @@
     <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
       <div class="space-y-1">
         <h1 class="text-2xl font-bold tracking-tight">Audit log</h1>
-        <p class="text-slate-500 dark:text-slate-400 text-sm">Creator writes and live ops, newest first. Undo is admin only.</p>
+        <p class="text-slate-500 dark:text-slate-400 text-sm">{$subtitle}</p>
       </div>
       <button class="btn btn-outline" type="button" on:click={load} disabled={loading}>
         <span class="material-symbols-outlined text-sm">refresh</span>
@@ -187,7 +192,7 @@
                   {/if}
                 </td>
                 <td class="px-3 py-2 whitespace-nowrap">
-                  {#if row.undoable && !row.undoneBy}
+                  {#if isAdmin && row.undoable && !row.undoneBy}
                     <button class="btn btn-outline text-xs" type="button" disabled={undoing === row.id} on:click={() => undo(row)}>
                       {undoing === row.id ? "Undoing…" : "Undo"}
                     </button>

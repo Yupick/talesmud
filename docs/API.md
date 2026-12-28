@@ -41,7 +41,9 @@ ignorar campos y tipos de mensaje desconocidos.
 - **Auditoría**: las escrituras creator de CRUD (rooms, items, npcs, loottables,
   spawners, dialogs, quests, scripts, skills, character-templates, settings) dejan
   fila de audit con snapshots antes/después (`handler.AuditWrites`,
-  `pkg/server/handler/audit.go:25-57`) y invalidan el índice de búsqueda.
+  `pkg/server/handler/audit.go:25-57`) y invalidan el índice de búsqueda. Las
+  mutaciones admin de usuarios (`/api/admin/users`) registran filas `source:"ops"`
+  con snapshots mínimos sin PII (§7).
 - **Rate limits**: auth local 12/min por IP (`handler/localauth.go:38`);
   `generate/character` 10/hora por usuario (`handler/generate.go:21-26`); creación
   de guest y device-flow con límites propios (429).
@@ -346,16 +348,24 @@ array; GET `:id` → entidad (404 si falta); POST → entidad creada; PUT `:id` 
 | POST | `/api/ops/:action` | Ejecuta una op en vivo; body **debe** incluir `confirm:true` → `{summary, auditId, undoable, result}` |
 | POST | `/api/audit/:id/undo` | Deshace una entrada de audit (CRUD inverso u ops inversa) → `{summary, auditId, undoable, result?}`; 404 si no existe, 400 si ya se deshizo o no es deshacible |
 | GET | `/api/admin/users` | Todos los usuarios (redactados) |
-| PUT | `/api/admin/users/:id/role` | `{role}` (`player`\|`creator`\|`admin`) |
-| POST | `/api/admin/users/:id/ban` | Banea y cierra sesiones SSH vivas |
-| POST | `/api/admin/users/:id/unban` | Levanta el baneo |
-| DELETE | `/api/admin/users/:id` | Borra usuario (400 si es el admin) |
+| PUT | `/api/admin/users/:id/role` | `{role}` (`player`\|`creator`\|`admin`); registra audit `update-role` (`source:"ops"`) |
+| POST | `/api/admin/users/:id/ban` | Banea y cierra sesiones SSH vivas; registra audit `ban` (`source:"ops"`) |
+| POST | `/api/admin/users/:id/unban` | Levanta el baneo; registra audit `unban` (`source:"ops"`) |
+| DELETE | `/api/admin/users/:id` | Borra usuario (400 si es el admin); registra audit `delete` (`source:"ops"`) |
 | GET | `/api/admin/stats/guests` | `{totalAllTime, today, thisWeek, activeNow, daily[]}` |
 | GET | `/api/admin/stats/guests/daily?days=` | Serie diaria |
 | GET | `/api/admin/llm/status` | `{enabled, provider, stats}` |
 | GET | `/api/admin/llm/stats` | Solo contadores del pipeline |
 | GET | `/api/admin/server/metrics` | Contadores runtime seguros: `{status, uptimeSeconds, goVersion, numCPU, goroutines, memAllocBytes, memSysBytes, worldIndexLoads, live}`; sin secretos ni variables de entorno |
 | POST | `/api/admin/server/reload-world` | Reconstruye el índice cacheado de mundo/referencias desde el contenido almacenado; body `{confirm:true}` → `{status:"reloaded", loads, counts, auditId, summary, note}`. No reinicia el proceso ni reimporta packs; registra audit `reload-world` (`source:"ops"`) |
+
+Las cuatro mutaciones de `/api/admin/users` registran `entityType:"users"`,
+`entityId:<id>` y snapshots redactados con solo `id`, `role` e `isBanned` (nunca
+email, hash de contraseña, tokens, refid ni otros PII): `before` en
+`update-role` y `delete`, `after` en `update-role`/`ban`/`unban`, `after:null` en
+`delete`. Son filas `source:"ops"` no deshacibles; si el servicio de audit falla
+o no está disponible, la mutación no se revierte ni se expone el error del audit
+en la respuesta.
 
 **Ops disponibles** (`Game.RunOp`, `pkg/mudserver/game/ops.go:70-133`):
 
